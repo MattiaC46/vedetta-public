@@ -1,0 +1,62 @@
+# Vedetta: PostgreSQL + server + Caddy (D-01). Variabili in deploy/.env (vedi .env.example).
+# Avvio: cd deploy && docker compose up -d --build
+name: vedetta
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Nessuna porta pubblicata: il database è raggiungibile solo dalla rete Docker.
+
+  server:
+    build:
+      context: ..
+      dockerfile: src/Vedetta.Server/Dockerfile
+    image: vedetta-server:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Vedetta: "Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      Vedetta__ServerIp: ${VEDETTA_SERVER_IP}
+      Vedetta__TimeZone: ${VEDETTA_TIMEZONE}
+      # Chiavi di Data Protection (cookie di accesso, token): nel volume, così sopravvivono ai riavvii.
+      Vedetta__DataProtectionKeysPath: /data/keys
+      # Il server sta dietro Caddy: accetta X-Forwarded-For/Proto dalla rete Docker.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    volumes:
+      - server_data:/data
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      VEDETTA_SERVER_IP: ${VEDETTA_SERVER_IP}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Contiene la CA interna (D-13): se va perso cambia CertThumbprint degli agent.
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  db_data:
+  server_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,154 @@
+@page "/alerts"
+@using Microsoft.EntityFrameworkCore
+@inject VedettaDbContext Db
+@inject EndpointAdminService Admin
+@inject TimeDisplay Time
+
+<PageTitle>Avvisi - Vedetta</PageTitle>
+
+<h1>Avvisi</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+<nav class="tabs">
+    <a href="alerts" class="@(ShowResolved ? null : "active")">Aperti (@openCount)</a>
+    <a href="alerts?stato=risolti" class="@(ShowResolved ? "active" : null)">Risolti di recente</a>
+</nav>
+
+<section class="panel">
+    @if (alerts.Count == 0)
+    {
+        <p>@(ShowResolved ? "Nessun avviso risolto negli ultimi 30 giorni." : "Nessun avviso aperto.")</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Gravità</th>
+                        <th>Endpoint</th>
+                        <th>Avviso</th>
+                        <th>Aperto il</th>
+                        <th>@(ShowResolved ? "Risolto il" : "Preso in carico")</th>
+                        @if (!ShowResolved && isAdmin)
+                        {
+                            <th></th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var alert in alerts)
+                    {
+                        <tr>
+                            <td><SeverityTag Severity="@alert.Severity" /></td>
+                            <td>
+                                @if (alert.AgentId is Guid agentId && hosts.TryGetValue(agentId, out var host))
+                                {
+                                    <a href="@($"endpoints/{agentId}")">@host</a>
+                                }
+                                else
+                                {
+                                    <span class="muted">-</span>
+                                }
+                            </td>
+                            <td>@alert.Title<br /><span class="muted">@AlertRules.Describe(alert.RuleKey)</span></td>
+                            <td class="nowrap">@Time.FormatMinutes(alert.OpenedAt)</td>
+                            <td class="nowrap">
+                                @if (ShowResolved)
+                                {
+                                    <span>@(alert.ResolvedAt is DateTime resolved ? Time.FormatMinutes(resolved) : "-")</span>
+                                }
+                                else if (alert.AcknowledgedAt is DateTime acknowledged)
+                                {
+                                    <span>@Time.FormatMinutes(acknowledged)</span><br />
+                                    <span class="muted">@alert.AcknowledgedBy</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">no</span>
+                                }
+                            </td>
+                            @if (!ShowResolved && isAdmin)
+                            {
+                                <td class="cell-action">
+                                    @if (alert.AcknowledgedAt is null)
+                                    {
+                                        <form method="post" @onsubmit="() => AcknowledgeAsync(alert.Id)" @formname="@($"ack-{alert.Id}")" class="inline-form">
+                                            <AntiforgeryToken />
+                                            <button type="submit" class="btn">Prendi in carico</button>
+                                        </form>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    <p class="muted">
+        Gli avvisi di stato (volumi, agent offline, iSCSI) si chiudono da soli quando la condizione sparisce.
+        "Prendi in carico" segnala ai colleghi che qualcuno se ne sta occupando. Le notifiche via mail arrivano con la configurazione SMTP.
+    </p>
+</section>
+
+@code {
+    private List<Alert> alerts = new();
+    private Dictionary<Guid, string> hosts = new();
+    private int openCount;
+    private bool isAdmin;
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "stato")]
+    private string? State { get; set; }
+
+    private bool ShowResolved => State == "risolti";
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = HttpContext.User.IsInRole(AppRoles.Admin);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        hosts = await Db.Agents.AsNoTracking().ToDictionaryAsync(a => a.Id, a => a.Hostname);
+        openCount = await Db.Alerts.CountAsync(a => a.ResolvedAt == null);
+        if (ShowResolved)
+        {
+            var since = DateTime.UtcNow.AddDays(-30);
+            alerts = await Db.Alerts.AsNoTracking()
+                .Where(a => a.ResolvedAt != null && a.ResolvedAt >= since)
+                .OrderByDescending(a => a.ResolvedAt)
+                .Take(300)
+                .ToListAsync();
+        }
+        else
+        {
+            alerts = (await Db.Alerts.AsNoTracking().Where(a => a.ResolvedAt == null).ToListAsync())
+                .OrderBy(a => AlertSeverity.Rank(a.Severity))
+                .ThenByDescending(a => a.OpenedAt)
+                .ToList();
+        }
+    }
+
+    private async Task AcknowledgeAsync(long alertId)
+    {
+        if (!isAdmin)
+        {
+            message = "Solo un amministratore può prendere in carico gli avvisi.";
+            isError = true;
+            return;
+        }
+
+        var result = await Admin.AcknowledgeAlertAsync(alertId, HttpContext.User.Identity?.Name);
+        message = result.Message;
+        isError = !result.Succeeded;
+        await LoadAsync();
+    }
+}

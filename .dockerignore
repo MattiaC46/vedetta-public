@@ -1,0 +1,10 @@
+# Contesto di build dell'immagine del server (radice del repository).
+.git
+**/bin
+**/obj
+**/TestResults
+docs
+deploy
+scripts
+policy
+**/*.md

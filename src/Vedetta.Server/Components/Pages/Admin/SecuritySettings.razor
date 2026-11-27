@@ -1,0 +1,70 @@
+@page "/admin/security"
+@using Microsoft.EntityFrameworkCore
+@inject SettingsService Settings
+@inject VedettaDbContext Db
+@inject AuditLogger Audit
+
+<PageTitle>Sicurezza - Vedetta</PageTitle>
+
+<h1>Sicurezza</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+<section class="panel">
+    <h2>Verifica in due passaggi</h2>
+    <p>
+        Se è obbligatoria, chi non l'ha ancora configurata viene portato alla configurazione al primo accesso e
+        non può usare la dashboard finché non l'ha attivata. Utenti senza verifica in due passaggi: <strong>@usersWithoutTwoFactor</strong>.
+    </p>
+    <EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="security">
+        <div class="field field-check">
+            <InputCheckbox id="require-2fa" @bind-Value="Input.RequireTwoFactor" />
+            <label for="require-2fa">Rendi obbligatoria la verifica in due passaggi per tutti gli utenti</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Salva</button>
+    </EditForm>
+</section>
+
+@code {
+    private int usersWithoutTwoFactor;
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "security")]
+    private SecurityModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is null)
+        {
+            Input = new SecurityModel { RequireTwoFactor = await Settings.GetRequireTwoFactorAsync() };
+        }
+
+        usersWithoutTwoFactor = await Db.Users.CountAsync(u => !u.TwoFactorEnabled);
+    }
+
+    private async Task SaveAsync()
+    {
+        var previous = await Settings.GetRequireTwoFactorAsync();
+        var userName = HttpContext.User.Identity?.Name;
+        await Settings.SetRequireTwoFactorAsync(Input.RequireTwoFactor, userName);
+        if (previous != Input.RequireTwoFactor)
+        {
+            await Audit.WriteAsync(AuditActions.SettingChanged, userName, SettingsService.RequireTwoFactorKey,
+                new { from = previous, to = Input.RequireTwoFactor });
+        }
+
+        message = Input.RequireTwoFactor
+            ? "Verifica in due passaggi obbligatoria per tutti."
+            : "Verifica in due passaggi facoltativa.";
+        isError = false;
+    }
+
+    private sealed class SecurityModel
+    {
+        public bool RequireTwoFactor { get; set; }
+    }
+}

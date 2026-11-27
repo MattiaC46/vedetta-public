@@ -1,0 +1,22 @@
+@page "/error"
+@using System.Diagnostics
+
+<PageTitle>Errore - Vedetta</PageTitle>
+
+<h1>La richiesta non è andata a buon fine</h1>
+<p class="lead">Riprova. Se l'errore si ripete, il dettaglio è nel log del server: <code>docker compose logs server</code>.</p>
+@if (!string.IsNullOrEmpty(requestId))
+{
+    <p class="muted">Identificativo della richiesta: <code>@requestId</code></p>
+}
+<p><a href="">Torna alla Panoramica</a></p>
+
+@code {
+    private string? requestId;
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    protected override void OnInitialized() =>
+        requestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}

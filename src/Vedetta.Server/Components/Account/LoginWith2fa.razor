@@ -1,0 +1,85 @@
+@page "/account/login-2fa"
+@inject SignInManager<ApplicationUser> SignInManager
+@inject AuditLogger Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Verifica in due passaggi - Vedetta</PageTitle>
+
+<h1>Verifica in due passaggi</h1>
+<p class="lead">Inserisci il codice di 6 cifre mostrato dall'app di autenticazione.</p>
+
+<StatusMessage Message="@errorMessage" IsError="true" />
+
+<EditForm Model="Input" method="post" OnValidSubmit="VerifyAsync" FormName="login-2fa">
+    <DataAnnotationsValidator />
+    <div class="field">
+        <label for="code">Codice</label>
+        <InputText id="code" class="code-input" @bind-Value="Input.Code" autocomplete="one-time-code" inputmode="numeric" autofocus />
+        <ValidationMessage For="() => Input.Code" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-wide">Verifica</button>
+</EditForm>
+
+<p class="aside"><a href="@RecoveryLink">Non hai il telefono? Usa un codice di recupero</a></p>
+
+@code {
+    private string? errorMessage;
+    private ApplicationUser? user;
+
+    [SupplyParameterFromForm]
+    private CodeModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    private string RecoveryLink =>
+        "account/login-recovery" + (UrlSafety.IsLocal(ReturnUrl) ? "?ReturnUrl=" + Uri.EscapeDataString(ReturnUrl!) : string.Empty);
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        // Il cookie temporaneo della 2FA esiste solo dopo una password corretta.
+        user = await SignInManager.GetTwoFactorAuthenticationUserAsync();
+        if (user is null)
+        {
+            Navigation.NavigateTo("account/login");
+        }
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (user is null)
+        {
+            return;
+        }
+
+        var code = TwoFactorCode.NormalizeTotp(Input.Code);
+        var result = await SignInManager.TwoFactorAuthenticatorSignInAsync(code, isPersistent: false, rememberClient: false);
+        Input.Code = string.Empty;
+
+        if (result.Succeeded)
+        {
+            await Audit.WriteAsync(AuditActions.LoginSuccess, user.UserName, details: new { method = "totp" });
+            Navigation.NavigateTo(UrlSafety.LocalOrRoot(ReturnUrl));
+            return;
+        }
+
+        if (result.IsLockedOut)
+        {
+            await Audit.WriteAsync(AuditActions.LoginLockedOut, user.UserName);
+            errorMessage = "Account bloccato per troppi tentativi. Riprova tra 15 minuti.";
+            return;
+        }
+
+        await Audit.WriteAsync(AuditActions.LoginTwoFactorFailed, user.UserName, details: new { method = "totp" });
+        errorMessage = "Codice non valido. Controlla che l'ora del telefono sia corretta.";
+    }
+
+    private sealed class CodeModel
+    {
+        [Required(ErrorMessage = "Inserisci il codice.")]
+        [StringLength(10, ErrorMessage = "Il codice è di 6 cifre.")]
+        public string Code { get; set; } = string.Empty;
+    }
+}

@@ -1,0 +1,51 @@
+# Build e test della soluzione e build dell'immagine del server (D-12).
+# Usa lo stesso container SDK di scripts/verifica.sh, così GitHub e la VM compilano allo stesso modo.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build e test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:10.0
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Restore
+        run: dotnet restore Vedetta.sln
+
+      - name: Build
+        run: dotnet build Vedetta.sln --no-restore -c Release
+
+      - name: Test
+        run: dotnet test Vedetta.sln --no-build -c Release
+
+  server-image:
+    name: Immagine Docker del server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: build-test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build immagine
+        run: docker build -f src/Vedetta.Server/Dockerfile -t vedetta-server:ci .

@@ -1,0 +1,35 @@
+@inject TimeDisplay Time
+
+@* Grafico storico dell'occupazione (% usato) generato come SVG lato server: nessun JavaScript, rispetta la CSP. *@
+<figure class="chart">
+    <h3>@Caption</h3>
+    @if (Points.Count < 2)
+    {
+        <p class="muted">Dati insufficienti per il grafico: servono almeno due rilevazioni nel periodo.</p>
+    }
+    else
+    {
+        @((MarkupString)VolumeChartSvg.Render(Caption, Points, From, To, Warning, Critical, Time.FormatMinutes))
+    }
+</figure>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Caption { get; set; } = string.Empty;
+
+    /// <summary>Punti in ordine di tempo (UTC), percentuale usata 0-100.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChartPoint> Points { get; set; } = Array.Empty<ChartPoint>();
+
+    [Parameter, EditorRequired]
+    public DateTime From { get; set; }
+
+    [Parameter, EditorRequired]
+    public DateTime To { get; set; }
+
+    [Parameter]
+    public double Warning { get; set; } = 80;
+
+    [Parameter]
+    public double Critical { get; set; } = 90;
+}

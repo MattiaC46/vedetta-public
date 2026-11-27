@@ -1,0 +1,233 @@
+@page "/admin/users/{Id}"
+@inject UserManager<ApplicationUser> UserManager
+@inject UserAdminService Admin
+@inject TimeDisplay Time
+@inject NavigationManager Navigation
+
+<PageTitle>Utente - Vedetta</PageTitle>
+
+<p class="breadcrumb"><a href="admin/users">Utenti</a></p>
+
+@if (user is null)
+{
+    <h1>Utente non trovato</h1>
+    <p class="lead">Potrebbe essere stato eliminato. <a href="admin/users">Torna all'elenco</a>.</p>
+}
+else
+{
+    <h1>@user.UserName</h1>
+
+    <StatusMessage Message="@message" IsError="@isError" />
+
+    <section class="panel">
+        <dl class="props">
+            <dt>Ruolo</dt>
+            <dd>@AppRoles.Describe(currentRole)</dd>
+            <dt>Verifica in due passaggi</dt>
+            <dd>@(user.TwoFactorEnabled ? "Attiva" : "Non attiva")</dd>
+            <dt>Stato</dt>
+            <dd>@UserStatus.Describe(user, Time)</dd>
+            <dt>Accessi falliti consecutivi</dt>
+            <dd>@user.AccessFailedCount</dd>
+        </dl>
+    </section>
+
+    if (isSelf)
+    {
+        <p class="muted">È il tuo account: password e verifica in due passaggi si gestiscono da <a href="account/manage">Il mio account</a>.</p>
+    }
+    else
+    {
+        <section class="panel">
+            <h2>Ruolo</h2>
+            <EditForm Model="RoleInput" method="post" OnValidSubmit="ChangeRoleAsync" FormName="role" class="form-narrow">
+                <div class="field">
+                    <label for="role">Ruolo</label>
+                    <InputSelect id="role" @bind-Value="RoleInput.Role">
+                        @foreach (var role in AppRoles.All)
+                        {
+                            <option value="@role">@AppRoles.Describe(role)</option>
+                        }
+                    </InputSelect>
+                </div>
+                <button type="submit" class="btn btn-primary">Salva ruolo</button>
+            </EditForm>
+        </section>
+
+        <section class="panel">
+            <h2>Reimposta password</h2>
+            <EditForm Model="PasswordInput" method="post" OnValidSubmit="ResetPasswordAsync" FormName="password" class="form-narrow">
+                <DataAnnotationsValidator />
+                <div class="field">
+                    <label for="reset-password">Nuova password (almeno 12 caratteri)</label>
+                    <InputText id="reset-password" type="password" @bind-Value="PasswordInput.NewPassword" autocomplete="new-password" />
+                    <ValidationMessage For="() => PasswordInput.NewPassword" />
+                </div>
+                <div class="field">
+                    <label for="reset-confirm">Ripeti la password</label>
+                    <InputText id="reset-confirm" type="password" @bind-Value="PasswordInput.ConfirmPassword" autocomplete="new-password" />
+                    <ValidationMessage For="() => PasswordInput.ConfirmPassword" />
+                </div>
+                <button type="submit" class="btn btn-primary">Reimposta password</button>
+            </EditForm>
+        </section>
+
+        <section class="panel">
+            <h2>Blocco e verifica in due passaggi</h2>
+            <div class="actions">
+                @if (locked)
+                {
+                    <form method="post" @onsubmit="UnlockAsync" @formname="unlock">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn">Sblocca</button>
+                    </form>
+                }
+                else
+                {
+                    <form method="post" @onsubmit="LockAsync" @formname="lock">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-danger">Blocca</button>
+                    </form>
+                }
+                @if (user.TwoFactorEnabled)
+                {
+                    <form method="post" @onsubmit="ResetTwoFactorAsync" @formname="reset-2fa">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn">Azzera verifica in due passaggi</button>
+                    </form>
+                }
+            </div>
+            <p class="muted">Azzera la verifica in due passaggi se l'utente ha perso il telefono: la riconfigura al prossimo accesso.</p>
+        </section>
+
+        <section class="panel panel-danger">
+            <h2>Elimina utente</h2>
+            <EditForm Model="DeleteInput" method="post" OnValidSubmit="DeleteAsync" FormName="delete">
+                <div class="field field-check">
+                    <InputCheckbox id="delete-confirm" @bind-Value="DeleteInput.Confirm" />
+                    <label for="delete-confirm">Confermo l'eliminazione di @(user?.UserName)</label>
+                </div>
+                <button type="submit" class="btn btn-danger">Elimina</button>
+            </EditForm>
+        </section>
+    }
+}
+
+@code {
+    private ApplicationUser? user;
+    private string? currentRole;
+    private bool locked;
+    private bool isSelf;
+    private string? actorId;
+    private string? actorName;
+    private string? message;
+    private bool isError;
+
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "role")]
+    private RoleModel RoleInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "password")]
+    private PasswordModel PasswordInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "delete")]
+    private DeleteModel DeleteInput { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        RoleInput ??= new();
+        PasswordInput ??= new();
+        DeleteInput ??= new();
+        actorId = UserManager.GetUserId(HttpContext.User);
+        actorName = HttpContext.User.Identity?.Name;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        user = await UserManager.FindByIdAsync(Id);
+        if (user is null)
+        {
+            return;
+        }
+
+        currentRole = (await UserManager.GetRolesAsync(user)).FirstOrDefault();
+        locked = UserStatus.IsLocked(user, DateTimeOffset.UtcNow);
+        isSelf = user.Id == actorId;
+        if (string.IsNullOrEmpty(RoleInput.Role))
+        {
+            RoleInput.Role = currentRole ?? AppRoles.Viewer;
+        }
+    }
+
+    private async Task ShowAsync(AdminResult result)
+    {
+        message = result.Message;
+        isError = !result.Succeeded;
+        await LoadAsync();
+    }
+
+    private async Task ChangeRoleAsync() =>
+        await ShowAsync(await Admin.ChangeRoleAsync(Id, RoleInput.Role, actorId, actorName));
+
+    private async Task ResetPasswordAsync()
+    {
+        var result = await Admin.ResetPasswordAsync(Id, PasswordInput.NewPassword, actorId, actorName);
+        PasswordInput.NewPassword = string.Empty;
+        PasswordInput.ConfirmPassword = string.Empty;
+        await ShowAsync(result);
+    }
+
+    private async Task LockAsync() =>
+        await ShowAsync(await Admin.LockAsync(Id, actorId, actorName));
+
+    private async Task UnlockAsync() =>
+        await ShowAsync(await Admin.UnlockAsync(Id, actorName));
+
+    private async Task ResetTwoFactorAsync() =>
+        await ShowAsync(await Admin.ResetTwoFactorAsync(Id, actorId, actorName));
+
+    private async Task DeleteAsync()
+    {
+        if (!DeleteInput.Confirm)
+        {
+            message = "Spunta la conferma per eliminare l'utente.";
+            isError = true;
+            return;
+        }
+
+        var result = await Admin.DeleteAsync(Id, actorId, actorName);
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo("admin/users");
+            return;
+        }
+
+        await ShowAsync(result);
+    }
+
+    private sealed class RoleModel
+    {
+        public string Role { get; set; } = string.Empty;
+    }
+
+    private sealed class PasswordModel
+    {
+        [Required(ErrorMessage = "Inserisci la nuova password.")]
+        [StringLength(128, MinimumLength = 12, ErrorMessage = "La password deve contenere almeno 12 caratteri.")]
+        public string NewPassword { get; set; } = string.Empty;
+
+        [Compare(nameof(NewPassword), ErrorMessage = "Le due password non coincidono.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+
+    private sealed class DeleteModel
+    {
+        public bool Confirm { get; set; }
+    }
+}

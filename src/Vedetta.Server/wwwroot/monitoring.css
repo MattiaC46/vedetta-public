@@ -1,0 +1,87 @@
+/* Vedetta: stili delle pagine di monitoraggio (fase 1). Stessi colori di app.css. */
+
+:root {
+    --warn: #9a6700;
+    --warn-soft: #fdf3dc;
+    --wait: #2b6cb0;
+    --wait-soft: #e7f0fb;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --warn: #f0c060;
+        --warn-soft: #3a2f14;
+        --wait: #8ab4f8;
+        --wait-soft: #1c2a3d;
+    }
+}
+
+/* Etichette di stato */
+.tag-ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+.tag-warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.tag-wait { color: var(--wait); background: var(--wait-soft); border-color: transparent; }
+.tag-plain { color: var(--muted); }
+.sev-critical { color: var(--danger); background: var(--danger-soft); border-color: transparent; font-weight: 600; }
+.sev-warning { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.sev-info { color: var(--muted); }
+
+/* Riquadri numerici della Panoramica */
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.stat {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+    padding: 1rem 1.25rem;
+    text-decoration: none;
+    display: block;
+}
+.stat-value { display: block; font-size: 2rem; font-weight: 600; line-height: 1.1; }
+.stat-label { color: var(--muted); font-size: 0.9rem; }
+.stat-alert { border-left: 4px solid var(--danger); }
+.stat-alert .stat-value { color: var(--danger); }
+.stat-warn { border-left: 4px solid var(--lantern); }
+
+/* Barra di occupazione */
+.usage { display: flex; align-items: center; gap: 0.6rem; min-width: 10rem; }
+.usage-track { flex: 1; height: 0.6rem; background: color-mix(in srgb, var(--line) 80%, transparent); border-radius: 999px; overflow: hidden; }
+.usage-fill { height: 100%; background: var(--ok); }
+.usage-fill.is-warning { background: var(--lantern); }
+.usage-fill.is-critical { background: var(--danger); }
+.usage-text { font-variant-numeric: tabular-nums; min-width: 3.5rem; text-align: right; }
+
+/* Schede del dettaglio endpoint */
+.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); margin-bottom: 1.25rem; }
+.tabs a {
+    padding: 0.5rem 1rem;
+    text-decoration: none;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -1px;
+    color: var(--muted);
+    font-weight: 600;
+}
+.tabs a.active { color: var(--ink); border-bottom-color: var(--lantern); }
+
+.title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.75rem; margin-bottom: 1.25rem; }
+.title-row h1 { margin: 0; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 0 1.25rem; }
+.list-plain { margin: 0; padding-left: 1.1rem; }
+.errors li { color: var(--danger); }
+.numeric { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.token { display: block; word-break: break-all; font-size: 1.05rem; padding: 0.6rem; margin: 0.5rem 0; }
+
+/* Grafico storico dei volumi (SVG generato dal server) */
+.chart { margin: 0.5rem 0 1.5rem; }
+.chart h3 { font-size: 1rem; margin: 0 0 0.25rem; }
+.chart svg { width: 100%; height: auto; max-width: 48rem; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .limit-warning { stroke: var(--lantern); stroke-width: 1; stroke-dasharray: 4 4; }
+.chart .limit-critical { stroke: var(--danger); stroke-width: 1; stroke-dasharray: 4 4; }
+.chart .series { fill: none; stroke: var(--pine); stroke-width: 2; }
+.chart .area { fill: color-mix(in srgb, var(--pine) 12%, transparent); stroke: none; }
+.chart text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+
+@media (prefers-color-scheme: dark) {
+    .chart .series { stroke: #7fc8a3; }
+    .chart .area { fill: color-mix(in srgb, #7fc8a3 15%, transparent); }
+}

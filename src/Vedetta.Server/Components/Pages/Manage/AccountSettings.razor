@@ -1,0 +1,112 @@
+@page "/account/manage"
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject AuditLogger Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Il mio account - Vedetta</PageTitle>
+
+<h1>Il mio account</h1>
+
+@if (user is not null)
+{
+    <section class="panel">
+        <dl class="props">
+            <dt>Nome utente</dt>
+            <dd>@user.UserName</dd>
+            <dt>Ruolo</dt>
+            <dd>@AppRoles.Describe(role)</dd>
+            <dt>Verifica in due passaggi</dt>
+            <dd>@(user.TwoFactorEnabled ? "Attiva" : "Non attiva") · <a href="account/two-factor">Gestisci</a></dd>
+        </dl>
+    </section>
+
+    <section class="panel">
+        <h2>Cambia password</h2>
+        <StatusMessage Message="@message" IsError="@isError" Errors="@errors" />
+        <EditForm Model="Input" method="post" OnValidSubmit="ChangePasswordAsync" FormName="change-password" class="form-narrow">
+            <DataAnnotationsValidator />
+            <div class="field">
+                <label for="old-password">Password attuale</label>
+                <InputText id="old-password" type="password" @bind-Value="Input.OldPassword" autocomplete="current-password" />
+                <ValidationMessage For="() => Input.OldPassword" />
+            </div>
+            <div class="field">
+                <label for="new-password">Nuova password (almeno 12 caratteri)</label>
+                <InputText id="new-password" type="password" @bind-Value="Input.NewPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => Input.NewPassword" />
+            </div>
+            <div class="field">
+                <label for="confirm-password">Ripeti la nuova password</label>
+                <InputText id="confirm-password" type="password" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
+                <ValidationMessage For="() => Input.ConfirmPassword" />
+            </div>
+            <button type="submit" class="btn btn-primary">Cambia password</button>
+        </EditForm>
+    </section>
+}
+
+@code {
+    private ApplicationUser? user;
+    private string? role;
+    private string? message;
+    private bool isError;
+    private IReadOnlyList<string>? errors;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private PasswordModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        user = await UserManager.GetUserAsync(HttpContext.User);
+        if (user is null)
+        {
+            Navigation.NavigateTo("account/login");
+            return;
+        }
+
+        role = (await UserManager.GetRolesAsync(user)).FirstOrDefault();
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        if (user is null)
+        {
+            return;
+        }
+
+        var result = await UserManager.ChangePasswordAsync(user, Input.OldPassword, Input.NewPassword);
+        Input.OldPassword = string.Empty;
+        Input.NewPassword = string.Empty;
+        Input.ConfirmPassword = string.Empty;
+
+        if (!result.Succeeded)
+        {
+            errors = result.Errors.Select(e => e.Description).ToList();
+            return;
+        }
+
+        // Il cambio password rinnova il security stamp: si aggiorna il cookie per restare connessi.
+        await SignInManager.RefreshSignInAsync(user);
+        await Audit.WriteAsync(AuditActions.PasswordChanged, user.UserName, user.UserName);
+        message = "Password cambiata.";
+        isError = false;
+    }
+
+    private sealed class PasswordModel
+    {
+        [Required(ErrorMessage = "Inserisci la password attuale.")]
+        public string OldPassword { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Inserisci la nuova password.")]
+        [StringLength(128, MinimumLength = 12, ErrorMessage = "La password deve contenere almeno 12 caratteri.")]
+        public string NewPassword { get; set; } = string.Empty;
+
+        [Compare(nameof(NewPassword), ErrorMessage = "Le due password non coincidono.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

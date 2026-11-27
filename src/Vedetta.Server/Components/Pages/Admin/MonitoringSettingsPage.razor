@@ -1,0 +1,151 @@
+@page "/admin/monitoring"
+@using Vedetta.Contracts.Config
+@inject MonitoringSettings Settings
+@inject AuditLogger Audit
+
+<PageTitle>Soglie e raccolta - Vedetta</PageTitle>
+
+<h1>Soglie e raccolta</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+<EditForm Model="Input" method="post" OnValidSubmit="SaveAsync" FormName="monitoring">
+    <DataAnnotationsValidator />
+    <div class="grid-2">
+        <section class="panel">
+            <h2>Soglie degli avvisi</h2>
+            <div class="field">
+                <label for="vol-warning">Volume quasi pieno (avviso), % occupata</label>
+                <InputNumber id="vol-warning" @bind-Value="Input.VolumeWarningPercent" />
+                <ValidationMessage For="() => Input.VolumeWarningPercent" />
+            </div>
+            <div class="field">
+                <label for="vol-critical">Spazio in esaurimento (critico), % occupata</label>
+                <InputNumber id="vol-critical" @bind-Value="Input.VolumeCriticalPercent" />
+                <ValidationMessage For="() => Input.VolumeCriticalPercent" />
+            </div>
+            <div class="field">
+                <label for="offline-minutes">Agent offline dopo (minuti senza heartbeat)</label>
+                <InputNumber id="offline-minutes" @bind-Value="Input.OfflineMinutes" />
+                <ValidationMessage For="() => Input.OfflineMinutes" />
+            </div>
+            <div class="field">
+                <label for="offline-hours">Agent offline da molto (critico) dopo (ore)</label>
+                <InputNumber id="offline-hours" @bind-Value="Input.OfflineLongHours" />
+                <ValidationMessage For="() => Input.OfflineLongHours" />
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>Raccolta dati (tutti gli agent)</h2>
+            <div class="field field-check">
+                <InputCheckbox id="vol-enabled" @bind-Value="Input.VolumesEnabled" />
+                <label for="vol-enabled">Raccogli volumi e iSCSI</label>
+            </div>
+            <div class="field">
+                <label for="vol-interval">Intervallo volumi (minuti)</label>
+                <InputNumber id="vol-interval" @bind-Value="Input.VolumesIntervalMinutes" />
+                <ValidationMessage For="() => Input.VolumesIntervalMinutes" />
+            </div>
+            <div class="field field-check">
+                <InputCheckbox id="sys-enabled" @bind-Value="Input.SystemEnabled" />
+                <label for="sys-enabled">Raccogli l'inventario (sistema, hardware, ruoli)</label>
+            </div>
+            <div class="field">
+                <label for="sys-interval">Intervallo inventario (ore)</label>
+                <InputNumber id="sys-interval" @bind-Value="Input.SystemIntervalHours" />
+                <ValidationMessage For="() => Input.SystemIntervalHours" />
+            </div>
+            <p class="muted">Gli agent ricevono la nuova configurazione al heartbeat successivo (entro un minuto). L'inventario si raccoglie anche a ogni avvio dell'agent.</p>
+        </section>
+    </div>
+    <button type="submit" class="btn btn-primary">Salva</button>
+</EditForm>
+
+@code {
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "monitoring")]
+    private MonitoringModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Input is not null)
+        {
+            return;
+        }
+
+        var thresholds = await Settings.GetThresholdsAsync();
+        var collectors = await Settings.GetCollectorsAsync();
+        Input = new MonitoringModel
+        {
+            VolumeWarningPercent = thresholds.VolumeWarningPercent,
+            VolumeCriticalPercent = thresholds.VolumeCriticalPercent,
+            OfflineMinutes = thresholds.OfflineMinutes,
+            OfflineLongHours = thresholds.OfflineLongHours,
+            VolumesEnabled = collectors.Volumes.Enabled,
+            VolumesIntervalMinutes = Math.Max(1, collectors.Volumes.IntervalSeconds / 60),
+            SystemEnabled = collectors.System.Enabled,
+            SystemIntervalHours = Math.Max(1, collectors.System.IntervalSeconds / 3600),
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Input.VolumeCriticalPercent < Input.VolumeWarningPercent)
+        {
+            message = "La soglia critica deve essere maggiore o uguale a quella di avviso.";
+            isError = true;
+            return;
+        }
+
+        var userName = HttpContext.User.Identity?.Name;
+        var thresholds = new AlertThresholds
+        {
+            VolumeWarningPercent = Input.VolumeWarningPercent,
+            VolumeCriticalPercent = Input.VolumeCriticalPercent,
+            OfflineMinutes = Input.OfflineMinutes,
+            OfflineLongHours = Input.OfflineLongHours,
+        };
+        var collectors = new CollectorsConfig
+        {
+            Volumes = new CollectorSettings { Enabled = Input.VolumesEnabled, IntervalSeconds = Input.VolumesIntervalMinutes * 60 },
+            System = new CollectorSettings { Enabled = Input.SystemEnabled, IntervalSeconds = Input.SystemIntervalHours * 3600 },
+        };
+
+        await Settings.SetThresholdsAsync(thresholds, userName);
+        await Settings.SetCollectorsAsync(collectors, userName);
+        await Audit.WriteAsync(AuditActions.SettingChanged, userName, "monitoraggio", new { thresholds, collectors });
+        message = "Impostazioni salvate. Le soglie valgono dalla prossima valutazione degli avvisi.";
+        isError = false;
+    }
+
+    private sealed class MonitoringModel
+    {
+        [Range(1, 100, ErrorMessage = "Valore tra 1 e 100.")]
+        public double VolumeWarningPercent { get; set; } = 80;
+
+        [Range(1, 100, ErrorMessage = "Valore tra 1 e 100.")]
+        public double VolumeCriticalPercent { get; set; } = 90;
+
+        [Range(3, 1440, ErrorMessage = "Valore tra 3 e 1440 minuti.")]
+        public int OfflineMinutes { get; set; } = 15;
+
+        [Range(1, 720, ErrorMessage = "Valore tra 1 e 720 ore.")]
+        public int OfflineLongHours { get; set; } = 24;
+
+        public bool VolumesEnabled { get; set; } = true;
+
+        [Range(1, 1440, ErrorMessage = "Valore tra 1 e 1440 minuti.")]
+        public int VolumesIntervalMinutes { get; set; } = 15;
+
+        public bool SystemEnabled { get; set; } = true;
+
+        [Range(1, 168, ErrorMessage = "Valore tra 1 e 168 ore.")]
+        public int SystemIntervalHours { get; set; } = 24;
+    }
+}

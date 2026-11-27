@@ -1,0 +1,23 @@
+@* Barra di occupazione di un volume, colorata con le soglie degli avvisi. *@
+<div class="usage" title="@Title">
+    <div class="usage-track"><div class="usage-fill @FillClass" style="width:@Width"></div></div>
+    <span class="usage-text">@DisplayFormat.Percent(Percent)</span>
+</div>
+
+@code {
+    [Parameter]
+    public double Percent { get; set; }
+
+    [Parameter]
+    public double Warning { get; set; } = 80;
+
+    [Parameter]
+    public double Critical { get; set; } = 90;
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    private string Width => Math.Clamp(Percent, 0, 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
+
+    private string FillClass => Percent >= Critical ? "is-critical" : Percent >= Warning ? "is-warning" : string.Empty;
+}

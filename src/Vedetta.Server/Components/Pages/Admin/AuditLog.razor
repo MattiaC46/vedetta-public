@@ -1,0 +1,165 @@
+@page "/admin/audit"
+@using Microsoft.EntityFrameworkCore
+@inject VedettaDbContext Db
+@inject TimeDisplay Time
+@inject NavigationManager Navigation
+
+<PageTitle>Registro attività - Vedetta</PageTitle>
+
+<h1>Registro attività</h1>
+
+<form method="get" action="admin/audit" class="filters">
+    <div class="field">
+        <label for="f-user">Utente</label>
+        <input id="f-user" name="utente" value="@UserFilter" />
+    </div>
+    <div class="field">
+        <label for="f-action">Azione</label>
+        <select id="f-action" name="azione">
+            <option value="">Tutte</option>
+            @foreach (var (actionCode, label) in AuditActions.Labels.OrderBy(x => x.Value))
+            {
+                <option value="@actionCode" selected="@(actionCode == ActionFilter)">@label</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="f-from">Dal</label>
+        <input id="f-from" type="date" name="dal" value="@From" />
+    </div>
+    <div class="field">
+        <label for="f-to">Al</label>
+        <input id="f-to" type="date" name="al" value="@To" />
+    </div>
+    <div class="filter-buttons">
+        <button type="submit" class="btn btn-primary">Filtra</button>
+        <a class="btn" href="admin/audit">Azzera</a>
+    </div>
+</form>
+
+<section class="panel">
+    <p class="muted">@total voci trovate, dalla più recente. Orari nel fuso del server.</p>
+    @if (entries.Count == 0)
+    {
+        <p>Nessuna voce con questi filtri.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table table-dense">
+                <thead>
+                    <tr>
+                        <th>Data e ora</th>
+                        <th>Utente</th>
+                        <th>Azione</th>
+                        <th>Oggetto</th>
+                        <th>IP</th>
+                        <th>Dettagli</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var entry in entries)
+                    {
+                        <tr>
+                            <td class="nowrap">@Time.Format(entry.Ts)</td>
+                            <td>@(entry.UserName ?? "-")</td>
+                            <td><span class="tag @TagClass(entry.Action)">@AuditActions.Describe(entry.Action)</span></td>
+                            <td>@entry.Target</td>
+                            <td class="nowrap">@entry.Ip</td>
+                            <td class="details">@Shorten(entry.Details)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (pageCount > 1)
+        {
+            <nav class="pager">
+                @if (currentPage > 1)
+                {
+                    <a class="btn" href="@PageUrl(currentPage - 1)">Più recenti</a>
+                }
+                <span>Pagina @currentPage di @pageCount</span>
+                @if (currentPage < pageCount)
+                {
+                    <a class="btn" href="@PageUrl(currentPage + 1)">Meno recenti</a>
+                }
+            </nav>
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 50;
+
+    private List<AuditLogEntry> entries = new();
+    private int total;
+    private int currentPage = 1;
+    private int pageCount = 1;
+
+    [SupplyParameterFromQuery(Name = "utente")]
+    private string? UserFilter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "azione")]
+    private string? ActionFilter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "dal")]
+    private string? From { get; set; }
+
+    [SupplyParameterFromQuery(Name = "al")]
+    private string? To { get; set; }
+
+    [SupplyParameterFromQuery(Name = "pagina")]
+    private int? PageNumber { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        IQueryable<AuditLogEntry> query = Db.AuditLog.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(UserFilter))
+        {
+            var term = UserFilter.Trim().ToLowerInvariant();
+            query = query.Where(e => e.UserName != null && e.UserName.ToLower().Contains(term));
+        }
+
+        if (!string.IsNullOrWhiteSpace(ActionFilter))
+        {
+            var action = ActionFilter;
+            query = query.Where(e => e.Action == action);
+        }
+
+        if (Time.TryParseLocalDate(From, out var fromUtc))
+        {
+            query = query.Where(e => e.Ts >= fromUtc);
+        }
+
+        if (Time.TryParseLocalDate(To, out var toUtc))
+        {
+            // "Al" comprende tutta la giornata indicata.
+            var endUtc = toUtc.AddDays(1);
+            query = query.Where(e => e.Ts < endUtc);
+        }
+
+        total = await query.CountAsync();
+        pageCount = Math.Max(1, (total + PageSize - 1) / PageSize);
+        currentPage = Math.Clamp(PageNumber ?? 1, 1, pageCount);
+        entries = await query
+            .OrderByDescending(e => e.Ts)
+            .ThenByDescending(e => e.Id)
+            .Skip((currentPage - 1) * PageSize)
+            .Take(PageSize)
+            .ToListAsync();
+    }
+
+    private string PageUrl(int target) => Navigation.GetUriWithQueryParameter("pagina", target);
+
+    private static string? Shorten(string? details) =>
+        details is null || details.Length <= 160 ? details : details[..160] + "…";
+
+    private static string TagClass(string action) =>
+        action is AuditActions.LoginFailed or AuditActions.LoginLockedOut or AuditActions.LoginTwoFactorFailed
+            ? "tag-alert"
+            : action.StartsWith("user.", StringComparison.Ordinal) || action.StartsWith("settings.", StringComparison.Ordinal)
+                ? "tag-admin"
+                : "tag-plain";
+}

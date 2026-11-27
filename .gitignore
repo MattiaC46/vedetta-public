@@ -1,0 +1,11 @@
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+TestResults/
+deploy/.env
+deploy/data/
+*.pfx
+*.key

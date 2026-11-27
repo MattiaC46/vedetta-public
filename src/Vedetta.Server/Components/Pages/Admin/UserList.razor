@@ -1,0 +1,138 @@
+@page "/admin/users"
+@using Microsoft.EntityFrameworkCore
+@inject VedettaDbContext Db
+@inject UserAdminService Admin
+@inject TimeDisplay Time
+
+<PageTitle>Utenti - Vedetta</PageTitle>
+
+<h1>Utenti</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+<section class="panel">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Nome utente</th>
+                    <th>Ruolo</th>
+                    <th>Verifica in due passaggi</th>
+                    <th>Stato</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr>
+                        <td>@row.UserName</td>
+                        <td>@AppRoles.Describe(row.Role)</td>
+                        <td>@(row.TwoFactorEnabled ? "Attiva" : "Non attiva")</td>
+                        <td>@row.Status</td>
+                        <td class="cell-action"><a href="@($"admin/users/{row.Id}")">Modifica</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="panel">
+    <h2>Nuovo utente</h2>
+    <EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="create-user" class="form-narrow">
+        <DataAnnotationsValidator />
+        <div class="field">
+            <label for="new-username">Nome utente</label>
+            <InputText id="new-username" @bind-Value="Input.UserName" autocomplete="off" />
+            <ValidationMessage For="() => Input.UserName" />
+        </div>
+        <div class="field">
+            <label for="new-role">Ruolo</label>
+            <InputSelect id="new-role" @bind-Value="Input.Role">
+                @foreach (var role in AppRoles.All)
+                {
+                    <option value="@role">@AppRoles.Describe(role)</option>
+                }
+            </InputSelect>
+        </div>
+        <div class="field">
+            <label for="new-password">Password iniziale (almeno 12 caratteri)</label>
+            <InputText id="new-password" type="password" @bind-Value="Input.Password" autocomplete="new-password" />
+            <ValidationMessage For="() => Input.Password" />
+        </div>
+        <div class="field">
+            <label for="new-confirm">Ripeti la password</label>
+            <InputText id="new-confirm" type="password" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
+            <ValidationMessage For="() => Input.ConfirmPassword" />
+        </div>
+        <button type="submit" class="btn btn-primary">Crea utente</button>
+    </EditForm>
+</section>
+
+@code {
+    private List<UserRow> rows = new();
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "create-user")]
+    private CreateModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var roleNames = await Db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Id, r => r.Name ?? string.Empty);
+        var userRoles = await Db.UserRoles.AsNoTracking().ToListAsync();
+        var users = await Db.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync();
+
+        rows = users
+            .Select(u => new UserRow(
+                u.Id,
+                u.UserName ?? string.Empty,
+                userRoles.Where(ur => ur.UserId == u.Id).Select(ur => roleNames.GetValueOrDefault(ur.RoleId)).FirstOrDefault(),
+                u.TwoFactorEnabled,
+                UserStatus.Describe(u, Time)))
+            .ToList();
+    }
+
+    private async Task CreateAsync()
+    {
+        var result = await Admin.CreateAsync(Input.UserName, Input.Password, Input.Role, HttpContext.User.Identity?.Name);
+        Input.Password = string.Empty;
+        Input.ConfirmPassword = string.Empty;
+        message = result.Message;
+        isError = !result.Succeeded;
+
+        if (result.Succeeded)
+        {
+            Input.UserName = string.Empty;
+            await LoadAsync();
+        }
+    }
+
+    private sealed record UserRow(string Id, string UserName, string? Role, bool TwoFactorEnabled, string Status);
+
+    private sealed class CreateModel
+    {
+        [Required(ErrorMessage = "Inserisci il nome utente.")]
+        [StringLength(64, ErrorMessage = "Al massimo 64 caratteri.")]
+        public string UserName { get; set; } = string.Empty;
+
+        public string Role { get; set; } = AppRoles.Viewer;
+
+        [Required(ErrorMessage = "Inserisci la password.")]
+        [StringLength(128, MinimumLength = 12, ErrorMessage = "La password deve contenere almeno 12 caratteri.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Compare(nameof(Password), ErrorMessage = "Le due password non coincidono.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

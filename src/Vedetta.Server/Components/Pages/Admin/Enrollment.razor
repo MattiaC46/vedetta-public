@@ -1,0 +1,199 @@
+@page "/admin/enrollment"
+@using Microsoft.EntityFrameworkCore
+@inject VedettaDbContext Db
+@inject EndpointAdminService Admin
+@inject MonitoringSettings Settings
+@inject AuditLogger Audit
+@inject TimeDisplay Time
+@inject IConfiguration Configuration
+
+<PageTitle>Registrazione agent - Vedetta</PageTitle>
+
+<h1>Registrazione agent</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+@if (newToken is not null)
+{
+    <section class="panel panel-signal">
+        <h2>Nuovo token</h2>
+        <p>Copialo adesso: viene salvato solo come impronta e non sarà più visibile.</p>
+        <code class="token">@newToken</code>
+        <p>
+            Va nel valore di registro <code>EnrollmentToken</code> (GPO, chiave <code>HKLM\SOFTWARE\Policies\Vedetta\Agent</code>)
+            oppure nel parametro dello script di installazione manuale:
+        </p>
+        <code class="token">.\Install-VedettaAgent.ps1 -ServerUrl @ServerUrl -EnrollmentToken @newToken -CertThumbprint &lt;impronta&gt; -Group Server</code>
+        <p class="muted">Il token serve solo alla prima registrazione (e dopo un azzeramento dell'identità): revocarlo non ferma gli agent già registrati.</p>
+    </section>
+}
+
+<section class="panel">
+    <h2>Token di registrazione</h2>
+    @if (tokens.Count == 0)
+    {
+        <p class="muted">Nessun token. Creane uno qui sotto.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table table-dense">
+                <thead><tr><th>Descrizione</th><th>Creato il</th><th>Scadenza</th><th>Stato</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var token in tokens)
+                    {
+                        var usable = token.IsUsable(now);
+                        <tr>
+                            <td>@token.Description</td>
+                            <td class="nowrap">@Time.FormatMinutes(token.CreatedAt)</td>
+                            <td class="nowrap">@(token.ExpiresAt is DateTime expires ? Time.FormatMinutes(expires) : "mai")</td>
+                            <td>
+                                <span class="tag @(usable ? "tag-ok" : "tag-plain")">@(token.Revoked ? "Revocato" : usable ? "Valido" : "Scaduto")</span>
+                            </td>
+                            <td class="cell-action">
+                                @if (!token.Revoked)
+                                {
+                                    <form method="post" @onsubmit="() => RevokeAsync(token.Id)" @formname="@($"revoke-{token.Id}")" class="inline-form">
+                                        <AntiforgeryToken />
+                                        <button type="submit" class="btn btn-danger">Revoca</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h2>Nuovo token</h2>
+    <EditForm Model="TokenInput" method="post" OnValidSubmit="CreateTokenAsync" FormName="create-token" class="form-narrow">
+        <DataAnnotationsValidator />
+        <div class="field">
+            <label for="token-description">Descrizione</label>
+            <InputText id="token-description" @bind-Value="TokenInput.Description" placeholder="es. GPO server sede principale" />
+            <ValidationMessage For="() => TokenInput.Description" />
+        </div>
+        <div class="field">
+            <label for="token-days">Validità</label>
+            <InputSelect id="token-days" @bind-Value="TokenInput.ValidDays">
+                <option value="7">7 giorni</option>
+                <option value="30">30 giorni</option>
+                <option value="90">90 giorni</option>
+                <option value="365">1 anno</option>
+                <option value="0">Senza scadenza</option>
+            </InputSelect>
+        </div>
+        <button type="submit" class="btn btn-primary">Crea token</button>
+    </EditForm>
+</section>
+
+<section class="panel">
+    <h2>Approvazione dei nuovi agent</h2>
+    <EditForm Model="ApprovalInput" method="post" OnValidSubmit="SaveApprovalAsync" FormName="approval">
+        <div class="field field-check">
+            <InputCheckbox id="manual-approval" @bind-Value="ApprovalInput.ManualApproval" />
+            <label for="manual-approval">Approvazione manuale: i nuovi agent restano "in attesa" finché un amministratore non li approva</label>
+        </div>
+        <button type="submit" class="btn btn-primary">Salva</button>
+    </EditForm>
+    <p class="muted">Gli agent in attesa compaiono in cima alla pagina <a href="endpoints">Endpoint</a>.</p>
+</section>
+
+<section class="panel">
+    <h2>Dati per la GPO</h2>
+    <dl class="props">
+        <dt>ServerUrl</dt><dd><code>@ServerUrl</code></dd>
+        <dt>CertThumbprint</dt><dd>impronta SHA-256 della CA radice di Caddy: vedi docs/09-deploy-server.md, punto 5</dd>
+    </dl>
+</section>
+
+@code {
+    private List<EnrollmentToken> tokens = new();
+    private string? newToken;
+    private DateTime now;
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "create-token")]
+    private TokenModel TokenInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "approval")]
+    private ApprovalModel ApprovalInput { get; set; } = default!;
+
+    private string ServerUrl => "https://" + (Configuration["Vedetta:ServerIp"] is { Length: > 0 } ip ? ip : "<IP del server>");
+
+    private string? ActorName => HttpContext.User.Identity?.Name;
+
+    protected override async Task OnInitializedAsync()
+    {
+        TokenInput ??= new();
+        if (ApprovalInput is null)
+        {
+            ApprovalInput = new ApprovalModel { ManualApproval = await Settings.GetManualApprovalAsync() };
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        now = DateTime.UtcNow;
+        tokens = await Db.EnrollmentTokens.AsNoTracking().OrderByDescending(t => t.CreatedAt).ToListAsync();
+    }
+
+    private async Task CreateTokenAsync()
+    {
+        var (result, token) = await Admin.CreateTokenAsync(TokenInput.Description, TokenInput.ValidDays, ActorName);
+        message = result.Message;
+        isError = !result.Succeeded;
+        newToken = token;
+        if (result.Succeeded)
+        {
+            TokenInput.Description = string.Empty;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task RevokeAsync(int tokenId)
+    {
+        var result = await Admin.RevokeTokenAsync(tokenId, ActorName);
+        message = result.Message;
+        isError = !result.Succeeded;
+        await LoadAsync();
+    }
+
+    private async Task SaveApprovalAsync()
+    {
+        var previous = await Settings.GetManualApprovalAsync();
+        await Settings.SetManualApprovalAsync(ApprovalInput.ManualApproval, ActorName);
+        if (previous != ApprovalInput.ManualApproval)
+        {
+            await Audit.WriteAsync(AuditActions.SettingChanged, ActorName, MonitoringSettings.ManualApprovalKey,
+                new { from = previous, to = ApprovalInput.ManualApproval });
+        }
+
+        message = ApprovalInput.ManualApproval
+            ? "Approvazione manuale attiva per i nuovi agent."
+            : "I nuovi agent sono attivi subito dopo la registrazione.";
+        isError = false;
+    }
+
+    private sealed class TokenModel
+    {
+        [Required(ErrorMessage = "Inserisci una descrizione.")]
+        [StringLength(200, ErrorMessage = "Al massimo 200 caratteri.")]
+        public string Description { get; set; } = string.Empty;
+
+        public int ValidDays { get; set; } = 30;
+    }
+
+    private sealed class ApprovalModel
+    {
+        public bool ManualApproval { get; set; }
+    }
+}

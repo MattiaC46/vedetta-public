@@ -1,0 +1,137 @@
+@using Vedetta.Contracts.Snapshots
+@* Sezione iSCSI del dettaglio endpoint (come "Volumi iSCSI" di Report-Volumi.ps1). *@
+<section class="panel">
+    <h2>iSCSI</h2>
+    @if (IsEmpty)
+    {
+        <p class="muted">
+            Nessun volume iSCSI collegato.
+            @if (!Iscsi.InitiatorRunning)
+            {
+                <span>Il servizio iSCSI Initiator (MSiSCSI) non è avviato.</span>
+            }
+        </p>
+    }
+    else
+    {
+        if (Iscsi.Sessions.Count > 0)
+        {
+            <h3>Sessioni (target collegati a questo server)</h3>
+            <div class="table-wrap">
+                <table class="table table-dense">
+                    <thead><tr><th>Target</th><th>Portale</th><th>Stato</th><th>Preferito</th><th>Dischi</th></tr></thead>
+                    <tbody>
+                        @foreach (var session in Iscsi.Sessions)
+                        {
+                            <tr>
+                                <td><code>@session.TargetNodeAddress</code></td>
+                                <td>@session.Portal</td>
+                                <td><span class="tag @(session.IsConnected ? "tag-ok" : "tag-alert")">@(session.IsConnected ? "Connesso" : "NON connesso")</span></td>
+                                <td>@(session.IsPersistent ? "Sì" : "No")</td>
+                                <td>@(string.Join(", ", session.DiskNumbers.Select(n => "Disco " + n)))</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        if (Iscsi.Disks.Count > 0)
+        {
+            <h3>Dischi iSCSI</h3>
+            <div class="table-wrap">
+                <table class="table table-dense">
+                    <thead><tr><th>N.</th><th>Modello</th><th class="numeric">Dimensione</th><th>Stato</th><th>Volumi</th><th>Seriale</th></tr></thead>
+                    <tbody>
+                        @foreach (var disk in Iscsi.Disks)
+                        {
+                            <tr>
+                                <td>@disk.Number</td>
+                                <td>@disk.Name</td>
+                                <td class="numeric">@DisplayFormat.Bytes(disk.SizeBytes)</td>
+                                <td>
+                                    @disk.OperationalStatus
+                                    @if (disk.IsOffline)
+                                    {
+                                        <span class="tag tag-alert">OFFLINE</span>
+                                    }
+                                    else if (disk.IsReadOnly)
+                                    {
+                                        <span class="tag tag-warn">sola lettura</span>
+                                    }
+                                </td>
+                                <td>@(string.Join(", ", disk.Volumes))</td>
+                                <td>@disk.SerialNumber</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        if (Disconnected.Count > 0)
+        {
+            <div class="message error">
+                <strong>Target rilevati ma non connessi:</strong>
+                <ul class="list-plain">
+                    @foreach (var target in Disconnected)
+                    {
+                        <li><code>@target</code></li>
+                    }
+                </ul>
+            </div>
+        }
+
+        if (Iscsi.ServerTargets.Count > 0 || Iscsi.VirtualDisks.Count > 0)
+        {
+            <h3>Target esportati da questo server (iSCSI Target Server)</h3>
+            <div class="table-wrap">
+                <table class="table table-dense">
+                    <thead><tr><th>Target</th><th>Stato</th><th>LUN</th><th>CHAP</th></tr></thead>
+                    <tbody>
+                        @foreach (var target in Iscsi.ServerTargets)
+                        {
+                            <tr>
+                                <td><code>@target.TargetName</code></td>
+                                <td>@target.Status</td>
+                                <td>@(string.Join("; ", target.Luns))</td>
+                                <td>@(target.ChapEnabled switch { true => "Sì", false => "No", _ => "-" })</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            if (Iscsi.VirtualDisks.Count > 0)
+            {
+                <div class="table-wrap">
+                    <table class="table table-dense">
+                        <thead><tr><th>Disco virtuale</th><th class="numeric">Dimensione</th><th>Stato</th><th>Descrizione</th></tr></thead>
+                        <tbody>
+                            @foreach (var disk in Iscsi.VirtualDisks)
+                            {
+                                <tr>
+                                    <td>@disk.Path</td>
+                                    <td class="numeric">@DisplayFormat.Bytes(disk.SizeBytes)</td>
+                                    <td>@disk.Status</td>
+                                    <td>@disk.Description</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IscsiInfo Iscsi { get; set; } = new();
+
+    private List<string> Disconnected =>
+        Iscsi.Targets.Where(t => !t.IsConnected).Select(t => t.NodeAddress).ToList();
+
+    private bool IsEmpty =>
+        Iscsi.Sessions.Count == 0 && Iscsi.Disks.Count == 0 && Iscsi.Targets.Count == 0
+        && Iscsi.ServerTargets.Count == 0 && Iscsi.VirtualDisks.Count == 0;
+}

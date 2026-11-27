@@ -1,0 +1,26 @@
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="message @(IsError ? "error" : "success")" role="status">@Message</div>
+}
+@if (Errors is { Count: > 0 })
+{
+    <div class="message error" role="alert">
+        <ul>
+            @foreach (var error in Errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public string? Message { get; set; }
+
+    [Parameter]
+    public bool IsError { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string>? Errors { get; set; }
+}

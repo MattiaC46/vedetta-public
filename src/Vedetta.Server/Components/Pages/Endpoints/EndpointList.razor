@@ -1,0 +1,277 @@
+@page "/endpoints"
+@using Microsoft.EntityFrameworkCore
+@inject EndpointQueries Queries
+@inject EndpointAdminService Admin
+@inject MonitoringSettings Settings
+@inject TimeDisplay Time
+@inject VedettaDbContext Db
+
+<PageTitle>Endpoint - Vedetta</PageTitle>
+
+<h1>Endpoint</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+<form method="get" action="endpoints" class="filters">
+    <div class="field">
+        <label for="f-search">Cerca</label>
+        <input id="f-search" name="cerca" value="@Search" placeholder="Nome, dominio o IP" />
+    </div>
+    <div class="field">
+        <label for="f-group">Gruppo</label>
+        <select id="f-group" name="gruppo">
+            <option value="">Tutti</option>
+            @foreach (var group in groups)
+            {
+                <option value="@group.Id" selected="@(group.Id.ToString() == GroupFilter)">@group.Name</option>
+            }
+            <option value="nessuno" selected="@(GroupFilter == "nessuno")">Senza gruppo</option>
+        </select>
+    </div>
+    <div class="field">
+        <label for="f-state">Stato</label>
+        <select id="f-state" name="stato">
+            <option value="">Tutti</option>
+            @foreach (var (value, label) in StateOptions)
+            {
+                <option value="@value" selected="@(value == StateFilter)">@label</option>
+            }
+        </select>
+    </div>
+    <div class="filter-buttons">
+        <button type="submit" class="btn btn-primary">Filtra</button>
+        <a class="btn" href="endpoints">Azzera</a>
+    </div>
+</form>
+
+@if (pendingRows.Count > 0)
+{
+    <section class="panel panel-signal">
+        <h2>In attesa di approvazione</h2>
+        <p class="muted">Registrati con un token valido mentre era attiva l'approvazione manuale: finché non vengono approvati inviano solo l'heartbeat.</p>
+        <div class="table-wrap">
+            <table class="table table-dense">
+                <thead>
+                    <tr><th>Nome</th><th>Dominio</th><th>Sistema operativo</th><th>Registrato il</th><th>IP</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in pendingRows)
+                    {
+                        var agent = row.Agent;
+                        <tr>
+                            <td><a href="@($"endpoints/{agent.Id}")">@agent.Hostname</a></td>
+                            <td>@agent.Domain</td>
+                            <td>@agent.OsCaption</td>
+                            <td class="nowrap">@Time.FormatMinutes(agent.EnrolledAt)</td>
+                            <td>@agent.LastIp</td>
+                            <td class="cell-action">
+                                @if (isAdmin)
+                                {
+                                    <form method="post" @onsubmit="() => ApproveAsync(agent.Id)" @formname="@($"approve-{agent.Id}")" class="inline-form">
+                                        <AntiforgeryToken />
+                                        <button type="submit" class="btn btn-primary">Approva</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+<section class="panel">
+    <p class="muted">@filtered.Count endpoint. Orari nel fuso del server.</p>
+    @if (filtered.Count == 0)
+    {
+        <p>Nessun endpoint con questi filtri.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Nome</th>
+                        <th>Gruppo</th>
+                        <th>Stato</th>
+                        <th>Indirizzi IP</th>
+                        <th>Sistema operativo</th>
+                        <th>Ultimo contatto</th>
+                        <th>Volume più pieno</th>
+                        <th>Avvisi</th>
+                        <th>Agent</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in filtered)
+                    {
+                        var agent = row.Agent;
+                        <tr>
+                            <td>
+                                <a href="@($"endpoints/{agent.Id}")">@agent.Hostname</a>
+                                @if (row.IsDuplicate)
+                                {
+                                    <span class="tag tag-warn" title="Stesso MachineGuid di un altro endpoint: VM clonata senza sysprep?">duplicato</span>
+                                }
+                                @if (agent.MutedUntil > now)
+                                {
+                                    <span class="tag tag-plain" title="@($"Silenziato fino al {Time.FormatMinutes(agent.MutedUntil!.Value)}")">silenziato</span>
+                                }
+                                <br /><span class="muted">@agent.Domain</span>
+                            </td>
+                            <td>@(row.GroupName ?? "-")</td>
+                            <td><span class="tag @row.StatusClass">@row.StatusLabel</span></td>
+                            <td class="nowrap">
+                                @if (row.IpAddresses.Count == 0)
+                                {
+                                    <span class="muted">-</span>
+                                }
+                                else
+                                {
+                                    @foreach (var ip in row.IpAddresses)
+                                    {
+                                        <span>@ip</span><br />
+                                    }
+                                }
+                            </td>
+                            <td>@agent.OsCaption<br /><span class="muted">@agent.OsBuild</span></td>
+                            <td class="nowrap">
+                                @if (agent.LastSeenAt is DateTime seen)
+                                {
+                                    <span>@Time.FormatMinutes(seen)</span><br />
+                                    <span class="muted">@DisplayFormat.Duration(now - seen) fa</span>
+                                }
+                                else
+                                {
+                                    <span>-</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.FullestVolume is not null)
+                                {
+                                    <span class="muted">@row.FullestVolume.Name</span>
+                                    <UsageBar Percent="@row.FullestPercent" Warning="@thresholds.VolumeWarningPercent" Critical="@thresholds.VolumeCriticalPercent" />
+                                }
+                                else
+                                {
+                                    <span class="muted">-</span>
+                                }
+                            </td>
+                            <td>
+                                @if (row.OpenAlerts > 0)
+                                {
+                                    <SeverityTag Severity="@(row.WorstSeverity ?? AlertSeverity.Warning)" />
+                                    <span>@row.OpenAlerts</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">0</span>
+                                }
+                            </td>
+                            <td class="nowrap">
+                                @(agent.AgentVersion ?? "-")
+                                @if (row.IsOutdated)
+                                {
+                                    <br />
+                                    <span class="tag tag-warn">da aggiornare</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly (string Value, string Label)[] StateOptions =
+    {
+        ("online", "Online"),
+        ("offline", "Offline"),
+        ("attesa", "In attesa di approvazione"),
+        ("disattivati", "Disattivati"),
+    };
+
+    private List<EndpointRow> filtered = new();
+    private List<EndpointRow> pendingRows = new();
+    private List<AgentGroup> groups = new();
+    private AlertThresholds thresholds = new();
+    private DateTime now;
+    private string? message;
+    private bool isError;
+    private bool isAdmin;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "cerca")]
+    private string? Search { get; set; }
+
+    [SupplyParameterFromQuery(Name = "gruppo")]
+    private string? GroupFilter { get; set; }
+
+    [SupplyParameterFromQuery(Name = "stato")]
+    private string? StateFilter { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = HttpContext.User.IsInRole(AppRoles.Admin);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        now = DateTime.UtcNow;
+        thresholds = await Settings.GetThresholdsAsync();
+        groups = await Db.AgentGroups.AsNoTracking().OrderBy(g => g.Name).ToListAsync();
+        var (rows, _) = await Queries.LoadAsync();
+        pendingRows = rows.Where(r => r.Agent.Status == AgentStatus.Pending).ToList();
+
+        IEnumerable<EndpointRow> query = rows;
+        if (!string.IsNullOrWhiteSpace(Search))
+        {
+            var term = Search.Trim();
+            query = query.Where(r => r.Agent.Hostname.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (r.Agent.Domain?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+                || r.IpAddresses.Any(ip => ip.Contains(term, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (GroupFilter == "nessuno")
+        {
+            query = query.Where(r => r.Agent.GroupId is null);
+        }
+        else if (int.TryParse(GroupFilter, out var groupId))
+        {
+            query = query.Where(r => r.Agent.GroupId == groupId);
+        }
+
+        query = StateFilter switch
+        {
+            "online" => query.Where(r => r.Agent.Status == AgentStatus.Active && r.IsOnline),
+            "offline" => query.Where(r => r.Agent.Status == AgentStatus.Active && !r.IsOnline),
+            "attesa" => query.Where(r => r.Agent.Status == AgentStatus.Pending),
+            "disattivati" => query.Where(r => r.Agent.Status == AgentStatus.Disabled),
+            _ => query,
+        };
+
+        filtered = query.ToList();
+    }
+
+    private async Task ApproveAsync(Guid agentId)
+    {
+        if (!isAdmin)
+        {
+            message = "Solo un amministratore può approvare gli endpoint.";
+            isError = true;
+            return;
+        }
+
+        var result = await Admin.ApproveAsync(agentId, HttpContext.User.Identity?.Name);
+        message = result.Message;
+        isError = !result.Succeeded;
+        await LoadAsync();
+    }
+}

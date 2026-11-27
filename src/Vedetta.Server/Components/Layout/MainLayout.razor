@@ -1,0 +1,40 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <aside class="sidebar">
+        <a class="brand" href="">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>Vedetta</span>
+        </a>
+        <nav class="nav">
+            <NavLink href="" Match="NavLinkMatch.All">Panoramica</NavLink>
+            <NavLink href="endpoints">Endpoint</NavLink>
+            <NavLink href="alerts">Avvisi</NavLink>
+            <AuthorizeView Roles="@AppRoles.Admin">
+                <p class="nav-group">Amministrazione</p>
+                <NavLink href="admin/enrollment">Registrazione agent</NavLink>
+                <NavLink href="admin/groups">Gruppi</NavLink>
+                <NavLink href="admin/monitoring">Soglie e raccolta</NavLink>
+                <NavLink href="admin/users">Utenti</NavLink>
+                <NavLink href="admin/security">Sicurezza</NavLink>
+                <NavLink href="admin/audit">Registro attività</NavLink>
+            </AuthorizeView>
+        </nav>
+    </aside>
+    <div class="workspace">
+        <header class="topbar">
+            <AuthorizeView>
+                <Authorized>
+                    <NavLink class="account-link" href="account/manage">@context.User.Identity?.Name</NavLink>
+                    <form action="account/logout" method="post" class="inline-form">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-quiet">Esci</button>
+                    </form>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+        <main class="content">
+            @Body
+        </main>
+    </div>
+</div>

@@ -1,0 +1,174 @@
+@page "/admin/groups"
+@using Microsoft.EntityFrameworkCore
+@inject VedettaDbContext Db
+@inject EndpointAdminService Admin
+
+<PageTitle>Gruppi - Vedetta</PageTitle>
+
+<h1>Gruppi</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+<section class="panel">
+    <p class="muted">
+        I gruppi organizzano gli endpoint (es. "Server", "Client Sede Torino"). Un agent che si registra con il valore di
+        registro <code>Group</code> finisce nel gruppo con quel nome, creato se non esiste; poi si può cambiare dal dettaglio dell'endpoint.
+    </p>
+    @if (rows.Count == 0)
+    {
+        <p>Nessun gruppo.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table table-dense">
+                <thead><tr><th>Gruppo</th><th class="numeric">Endpoint</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td><a href="@($"endpoints?gruppo={row.Id}")">@row.Name</a></td>
+                            <td class="numeric">@row.Count</td>
+                            <td class="cell-action">
+                                <form method="post" @onsubmit="() => DeleteAsync(row.Id)" @formname="@($"delete-{row.Id}")" class="inline-form">
+                                    <AntiforgeryToken />
+                                    <button type="submit" class="btn btn-danger" title="Gli endpoint del gruppo restano, senza gruppo">Elimina</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+<div class="grid-2">
+    <section class="panel">
+        <h2>Nuovo gruppo</h2>
+        <EditForm Model="CreateInput" method="post" OnValidSubmit="CreateAsync" FormName="create-group" class="form-narrow">
+            <DataAnnotationsValidator />
+            <div class="field">
+                <label for="group-name">Nome</label>
+                <InputText id="group-name" @bind-Value="CreateInput.Name" />
+                <ValidationMessage For="() => CreateInput.Name" />
+            </div>
+            <button type="submit" class="btn btn-primary">Crea gruppo</button>
+        </EditForm>
+    </section>
+
+    @if (rows.Count > 0)
+    {
+        <section class="panel">
+            <h2>Rinomina</h2>
+            <EditForm Model="RenameInput" method="post" OnValidSubmit="RenameAsync" FormName="rename-group" class="form-narrow">
+                <DataAnnotationsValidator />
+                <div class="field">
+                    <label for="rename-id">Gruppo</label>
+                    <InputSelect id="rename-id" @bind-Value="RenameInput.GroupId">
+                        @foreach (var row in rows)
+                        {
+                            <option value="@row.Id">@row.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div class="field">
+                    <label for="rename-name">Nuovo nome</label>
+                    <InputText id="rename-name" @bind-Value="RenameInput.Name" />
+                    <ValidationMessage For="() => RenameInput.Name" />
+                </div>
+                <button type="submit" class="btn btn-primary">Rinomina</button>
+            </EditForm>
+        </section>
+    }
+</div>
+
+@code {
+    private List<GroupRow> rows = new();
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "create-group")]
+    private NameModel CreateInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "rename-group")]
+    private RenameModel RenameInput { get; set; } = default!;
+
+    private string? ActorName => HttpContext.User.Identity?.Name;
+
+    protected override async Task OnInitializedAsync()
+    {
+        CreateInput ??= new();
+        RenameInput ??= new();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var counts = await Db.Agents.AsNoTracking()
+            .Where(a => a.GroupId != null)
+            .GroupBy(a => a.GroupId)
+            .Select(g => new { GroupId = g.Key, Count = g.Count() })
+            .ToListAsync();
+        rows = (await Db.AgentGroups.AsNoTracking().OrderBy(g => g.Name).ToListAsync())
+            .Select(g => new GroupRow(g.Id, g.Name, counts.FirstOrDefault(c => c.GroupId == g.Id)?.Count ?? 0))
+            .ToList();
+        if (RenameInput.GroupId == 0 && rows.Count > 0)
+        {
+            RenameInput.GroupId = rows[0].Id;
+        }
+    }
+
+    private async Task ShowAsync(AdminResult result)
+    {
+        message = result.Message;
+        isError = !result.Succeeded;
+        await LoadAsync();
+    }
+
+    private async Task CreateAsync()
+    {
+        var result = await Admin.CreateGroupAsync(CreateInput.Name, ActorName);
+        if (result.Succeeded)
+        {
+            CreateInput.Name = string.Empty;
+        }
+
+        await ShowAsync(result);
+    }
+
+    private async Task RenameAsync()
+    {
+        var result = await Admin.RenameGroupAsync(RenameInput.GroupId, RenameInput.Name, ActorName);
+        if (result.Succeeded)
+        {
+            RenameInput.Name = string.Empty;
+        }
+
+        await ShowAsync(result);
+    }
+
+    private async Task DeleteAsync(int groupId) =>
+        await ShowAsync(await Admin.DeleteGroupAsync(groupId, ActorName));
+
+    private sealed record GroupRow(int Id, string Name, int Count);
+
+    private sealed class NameModel
+    {
+        [Required(ErrorMessage = "Inserisci il nome.")]
+        [StringLength(100, ErrorMessage = "Al massimo 100 caratteri.")]
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class RenameModel
+    {
+        public int GroupId { get; set; }
+
+        [Required(ErrorMessage = "Inserisci il nuovo nome.")]
+        [StringLength(100, ErrorMessage = "Al massimo 100 caratteri.")]
+        public string Name { get; set; } = string.Empty;
+    }
+}

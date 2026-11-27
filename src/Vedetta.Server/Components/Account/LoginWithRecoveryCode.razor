@@ -1,0 +1,79 @@
+@page "/account/login-recovery"
+@inject SignInManager<ApplicationUser> SignInManager
+@inject AuditLogger Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Codice di recupero - Vedetta</PageTitle>
+
+<h1>Codice di recupero</h1>
+<p class="lead">Usa uno dei codici di recupero salvati quando hai attivato la verifica in due passaggi. Ogni codice vale una sola volta.</p>
+
+<StatusMessage Message="@errorMessage" IsError="true" />
+
+<EditForm Model="Input" method="post" OnValidSubmit="VerifyAsync" FormName="login-recovery">
+    <DataAnnotationsValidator />
+    <div class="field">
+        <label for="recovery">Codice di recupero</label>
+        <InputText id="recovery" class="code-input" @bind-Value="Input.RecoveryCode" autocomplete="off" autofocus />
+        <ValidationMessage For="() => Input.RecoveryCode" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-wide">Accedi</button>
+</EditForm>
+
+@code {
+    private string? errorMessage;
+    private ApplicationUser? user;
+
+    [SupplyParameterFromForm]
+    private RecoveryModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        user = await SignInManager.GetTwoFactorAuthenticationUserAsync();
+        if (user is null)
+        {
+            Navigation.NavigateTo("account/login");
+        }
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (user is null)
+        {
+            return;
+        }
+
+        var code = TwoFactorCode.NormalizeRecovery(Input.RecoveryCode);
+        var result = await SignInManager.TwoFactorRecoveryCodeSignInAsync(code);
+        Input.RecoveryCode = string.Empty;
+
+        if (result.Succeeded)
+        {
+            await Audit.WriteAsync(AuditActions.LoginSuccess, user.UserName, details: new { method = "recovery" });
+            Navigation.NavigateTo(UrlSafety.LocalOrRoot(ReturnUrl));
+            return;
+        }
+
+        if (result.IsLockedOut)
+        {
+            await Audit.WriteAsync(AuditActions.LoginLockedOut, user.UserName);
+            errorMessage = "Account bloccato per troppi tentativi. Riprova tra 15 minuti.";
+            return;
+        }
+
+        await Audit.WriteAsync(AuditActions.LoginTwoFactorFailed, user.UserName, details: new { method = "recovery" });
+        errorMessage = "Codice di recupero non valido o già usato.";
+    }
+
+    private sealed class RecoveryModel
+    {
+        [Required(ErrorMessage = "Inserisci il codice di recupero.")]
+        [StringLength(30, ErrorMessage = "Codice troppo lungo.")]
+        public string RecoveryCode { get; set; } = string.Empty;
+    }
+}

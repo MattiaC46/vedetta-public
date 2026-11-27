@@ -1,0 +1,604 @@
+@page "/endpoints/{Id:guid}"
+@using Microsoft.EntityFrameworkCore
+@using Vedetta.Contracts.Snapshots
+@inject VedettaDbContext Db
+@inject EndpointAdminService Admin
+@inject MonitoringSettings Settings
+@inject TimeDisplay Time
+@inject NavigationManager Navigation
+
+<PageTitle>@PageTitleText</PageTitle>
+
+<p class="breadcrumb"><a href="endpoints">Endpoint</a></p>
+
+@if (agent is null)
+{
+    <h1>Endpoint non trovato</h1>
+    <p class="lead">Potrebbe essere stato eliminato. <a href="endpoints">Torna all'elenco</a>.</p>
+}
+else
+{
+    <div class="title-row">
+        <h1>@agent.Hostname</h1>
+        <span class="tag @StatusClass">@StatusLabel</span>
+        @if (agent.MutedUntil > now)
+        {
+            <span class="tag tag-plain">silenziato fino al @Time.FormatMinutes(agent.MutedUntil!.Value)</span>
+        }
+        @if (isDuplicate)
+        {
+            <span class="tag tag-warn" title="Un altro endpoint ha lo stesso MachineGuid">MachineGuid duplicato</span>
+        }
+    </div>
+
+    <StatusMessage Message="@message" IsError="@isError" />
+
+    <nav class="tabs">
+        <a href="@TabUrl("riepilogo")" class="@(IsSummaryTab ? "active" : null)">Riepilogo</a>
+        <a href="@TabUrl("volumi")" class="@(IsVolumesTab ? "active" : null)">Volumi</a>
+        <a href="@TabUrl("condivisioni")" class="@(IsSharesTab ? "active" : null)">Condivisioni</a>
+    </nav>
+
+    if (IsSummaryTab)
+    {
+        <div class="grid-2">
+            <section class="panel">
+                <h2>Endpoint</h2>
+                <dl class="props">
+                    <dt>Dominio</dt><dd>@(agent.Domain ?? "-")</dd>
+                    <dt>Gruppo</dt><dd>@(agent.Group?.Name ?? "-")</dd>
+                    <dt>Ultimo contatto</dt><dd>@(agent.LastSeenAt is DateTime seen ? $"{Time.FormatMinutes(seen)} ({DisplayFormat.Duration(now - seen)} fa)" : "-")</dd>
+                    <dt title="Indirizzo da cui il server vede arrivare l'agent: può essere quello di un NAT o di una VPN">IP di connessione</dt><dd>@(agent.LastIp ?? "-")</dd>
+                    <dt>Versione agent</dt><dd>@(agent.AgentVersion ?? "-")</dd>
+                    <dt>Registrato il</dt><dd>@Time.FormatMinutes(agent.EnrolledAt)</dd>
+                    <dt>Coda offline</dt><dd>@(agent.QueueLength?.ToString() ?? "-") elementi</dd>
+                    <dt>MachineGuid</dt><dd><code>@(agent.MachineGuid ?? "-")</code></dd>
+                </dl>
+            </section>
+
+            <section class="panel">
+                <h2>Sistema</h2>
+                @if (system is null)
+                {
+                    <p class="muted">Inventario non ancora ricevuto.</p>
+                }
+                else
+                {
+                    <dl class="props">
+                        <dt>Sistema operativo</dt><dd>@system.OsCaption <span class="muted">@system.OsBuild</span></dd>
+                        <dt>Ultimo avvio</dt><dd>@(system.LastBootUtc is DateTime boot ? $"{Time.FormatMinutes(boot)} (acceso da {DisplayFormat.Duration(now - boot)})" : "-")</dd>
+                        <dt>Installato il</dt><dd>@(system.InstallDateUtc is DateTime installed ? Time.FormatDate(installed) : "-")</dd>
+                        <dt>Produttore e modello</dt><dd>@system.Manufacturer @system.Model</dd>
+                        <dt>Numero di serie</dt><dd>@(system.SerialNumber ?? "-")</dd>
+                        <dt>Processore</dt><dd>@system.CpuModel <span class="muted">(@system.CpuSockets socket, @system.CpuCores core, @system.CpuThreads thread)</span></dd>
+                        <dt>RAM</dt><dd>@(system.TotalMemoryBytes is long ram ? DisplayFormat.Bytes(ram) : "-")</dd>
+                        <dt>Ruoli</dt><dd>@RolesText(system)</dd>
+                    </dl>
+                    <p class="muted">Inventario raccolto il @Time.FormatMinutes(systemRow!.CollectedAt).</p>
+                }
+                <CollectorErrors Errors="@systemErrors" />
+            </section>
+        </div>
+
+        <section class="panel">
+            <h2>Rete</h2>
+            @if (system is null)
+            {
+                <p class="muted">Inventario non ancora ricevuto.</p>
+            }
+            else if (!HasNetworkData)
+            {
+                <p class="muted">Dato non disponibile: aggiornare l'agent (serve la versione che invia l'inventario di rete).</p>
+            }
+            else if (system.NetworkAdapters.Count == 0)
+            {
+                <p class="muted">Nessuna scheda di rete attiva con indirizzo IP.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table table-dense">
+                        <thead>
+                            <tr><th>Scheda</th><th>Indirizzi</th><th>Gateway</th><th>DNS</th><th>DHCP</th><th>MAC</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var adapter in system.NetworkAdapters)
+                            {
+                                <tr>
+                                    <td>@adapter.Name<br /><span class="muted">@(adapter.Description == adapter.Name ? null : adapter.Description)</span></td>
+                                    <td class="nowrap">
+                                        @foreach (var address in adapter.Addresses)
+                                        {
+                                            <span>@NetworkDisplay.Address(address)</span><br />
+                                        }
+                                    </td>
+                                    <td class="nowrap">@(adapter.Gateways.Count == 0 ? "-" : string.Join(", ", adapter.Gateways))</td>
+                                    <td class="nowrap">@(adapter.DnsServers.Count == 0 ? "-" : string.Join(", ", adapter.DnsServers))</td>
+                                    <td>@(adapter.DhcpEnabled ? "sì" : "no")</td>
+                                    <td class="nowrap"><code>@(adapter.MacAddress ?? "-")</code></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="panel">
+            <h2>Avvisi aperti</h2>
+            @if (openAlerts.Count == 0)
+            {
+                <p class="muted">Nessun avviso aperto per questo endpoint.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table table-dense">
+                        <tbody>
+                            @foreach (var alert in openAlerts)
+                            {
+                                <tr>
+                                    <td><SeverityTag Severity="@alert.Severity" /></td>
+                                    <td>@alert.Title</td>
+                                    <td class="nowrap muted">dal @Time.FormatMinutes(alert.OpenedAt)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        if (isAdmin)
+        {
+            <section class="panel">
+                <h2>Gestione</h2>
+                <div class="actions">
+                    @if (agent.Status == AgentStatus.Pending)
+                    {
+                        <form method="post" @onsubmit="ApproveAsync" @formname="approve">
+                            <AntiforgeryToken />
+                            <button type="submit" class="btn btn-primary">Approva</button>
+                        </form>
+                    }
+                    @if (agent.Status == AgentStatus.Disabled)
+                    {
+                        <form method="post" @onsubmit="EnableAsync" @formname="enable">
+                            <AntiforgeryToken />
+                            <button type="submit" class="btn">Riattiva</button>
+                        </form>
+                    }
+                    else
+                    {
+                        <form method="post" @onsubmit="DisableAsync" @formname="disable">
+                            <AntiforgeryToken />
+                            <button type="submit" class="btn">Disattiva (rifiuta i dati)</button>
+                        </form>
+                    }
+                    <form method="post" @onsubmit="ResetAsync" @formname="reset">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn">Azzera identità</button>
+                    </form>
+                </div>
+                <p class="muted">
+                    "Azzera identità" fa registrare di nuovo l'agent al prossimo contatto (serve un token valido): utile dopo una clonazione
+                    o se la chiave API potrebbe essere stata copiata.
+                </p>
+
+                <div class="grid-2">
+                    <EditForm Model="GroupInput" method="post" OnValidSubmit="ChangeGroupAsync" FormName="group" class="form-narrow">
+                        <div class="field">
+                            <label for="group">Gruppo</label>
+                            <InputSelect id="group" @bind-Value="GroupInput.GroupId">
+                                <option value="">Nessun gruppo</option>
+                                @foreach (var group in groups)
+                                {
+                                    <option value="@group.Id">@group.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Salva gruppo</button>
+                    </EditForm>
+
+                    <div>
+                        <EditForm Model="MuteInput" method="post" OnValidSubmit="MuteAsync" FormName="mute" class="form-narrow">
+                            <div class="field">
+                                <label for="mute-until">Silenzia gli avvisi fino al (compreso)</label>
+                                <InputText id="mute-until" type="date" @bind-Value="MuteInput.Until" />
+                            </div>
+                            <button type="submit" class="btn">Silenzia</button>
+                        </EditForm>
+                        @if (agent.MutedUntil > now)
+                        {
+                            <form method="post" @onsubmit="UnmuteAsync" @formname="unmute">
+                                <AntiforgeryToken />
+                                <button type="submit" class="btn btn-quiet">Riattiva subito gli avvisi</button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel panel-danger">
+                <h2>Elimina endpoint</h2>
+                <p class="muted">Elimina l'endpoint con snapshot, storico dei volumi e avvisi. Se l'agent resta installato e il token è valido, si registra di nuovo.</p>
+                <EditForm Model="DeleteInput" method="post" OnValidSubmit="DeleteAsync" FormName="delete">
+                    <div class="field field-check">
+                        <InputCheckbox id="delete-confirm" @bind-Value="DeleteInput.Confirm" />
+                        <label for="delete-confirm">Confermo l'eliminazione di @agent.Hostname e dei suoi dati</label>
+                    </div>
+                    <button type="submit" class="btn btn-danger">Elimina</button>
+                </EditForm>
+            </section>
+        }
+    }
+    else if (IsVolumesTab)
+    {
+        <section class="panel">
+            <h2>Volumi</h2>
+            @if (volumes is null)
+            {
+                <p class="muted">Dati sui volumi non ancora ricevuti.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Volume</th>
+                                <th>File system</th>
+                                <th class="numeric">Occupato</th>
+                                <th class="numeric">Libero</th>
+                                <th>% usato</th>
+                                <th>Disco</th>
+                                <th>Bus</th>
+                                <th>Salute</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var volume in volumes.Volumes)
+                            {
+                                var percent = DisplayFormat.UsedPercent(volume.TotalBytes, volume.FreeBytes);
+                                <tr>
+                                    <td>@volume.Name<br /><span class="muted">@volume.Label</span></td>
+                                    <td>@volume.FileSystem</td>
+                                    <td class="numeric">@DisplayFormat.Bytes(volume.TotalBytes - volume.FreeBytes) su @DisplayFormat.Bytes(volume.TotalBytes)</td>
+                                    <td class="numeric">@DisplayFormat.Bytes(volume.FreeBytes)</td>
+                                    <td><UsageBar Percent="@percent" Warning="@thresholds.VolumeWarningPercent" Critical="@thresholds.VolumeCriticalPercent" /></td>
+                                    <td>@(volume.DiskNumber is int number ? $"Disco {number}" : "-")<br /><span class="muted">@volume.DiskName</span></td>
+                                    <td>@volume.BusType</td>
+                                    <td>@volume.HealthStatus</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="muted">
+                    Rilevati il @Time.FormatMinutes(volumesRow!.CollectedAt). Soglie: avviso dal @DisplayFormat.Percent(thresholds.VolumeWarningPercent),
+                    critico dal @DisplayFormat.Percent(thresholds.VolumeCriticalPercent).
+                </p>
+            }
+            <CollectorErrors Errors="@volumesErrors" />
+        </section>
+
+        if (volumes is not null)
+        {
+            <IscsiPanel Iscsi="@volumes.Iscsi" />
+
+            <section class="panel">
+                <h2>Andamento dell'occupazione</h2>
+                <div class="actions">
+                    @foreach (var option in new[] { 7, 30, 90, 365 })
+                    {
+                        <a class="btn @(option == Days ? "btn-primary" : null)" href="@($"endpoints/{Id}?scheda=volumi&giorni={option}")">@option giorni</a>
+                    }
+                </div>
+                @foreach (var chart in charts)
+                {
+                    <VolumeChart Caption="@chart.Caption" Points="@chart.Points" From="@chartFrom" To="@now"
+                                 Warning="@thresholds.VolumeWarningPercent" Critical="@thresholds.VolumeCriticalPercent" />
+                }
+            </section>
+        }
+    }
+    else
+    {
+        <section class="panel">
+            <h2>Condivisioni</h2>
+            @if (system is null)
+            {
+                <p class="muted">Inventario non ancora ricevuto.</p>
+            }
+            else if (!HasNetworkData)
+            {
+                <p class="muted">Dato non disponibile: aggiornare l'agent (serve la versione che invia l'elenco delle condivisioni).</p>
+            }
+            else if (system.Shares.Count == 0)
+            {
+                <p class="muted">Nessuna condivisione, escluse quelle amministrative (C$, ADMIN$, IPC$, print$).</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr><th>Nome</th><th>Tipo</th><th>Percorso locale</th><th>Descrizione</th><th>Percorso di rete</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var share in system.Shares)
+                            {
+                                <tr>
+                                    <td>
+                                        @share.Name
+                                        @if (share.Hidden)
+                                        {
+                                            <span class="tag tag-plain" title="Il nome termina con $: non compare sfogliando la rete">nascosta</span>
+                                        }
+                                    </td>
+                                    <td>@NetworkDisplay.ShareTypeLabel(share.Type)</td>
+                                    <td><code>@(share.Path ?? "-")</code></td>
+                                    <td>@(share.Description ?? "-")</td>
+                                    <td class="nowrap">
+                                        @if (primaryIp is not null)
+                                        {
+                                            <code>@NetworkDisplay.UncPath(primaryIp, share.Name)</code><br />
+                                        }
+                                        <code>@NetworkDisplay.UncPath(agent.Hostname, share.Name)</code>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p class="muted">
+                    Elenco raccolto il @Time.FormatMinutes(systemRow!.CollectedAt) con l'inventario. I permessi di condivisione e NTFS arriveranno con la fase 2.
+                </p>
+            }
+            <CollectorErrors Errors="@systemErrors" />
+        </section>
+    }
+}
+
+@code {
+    private Agent? agent;
+    private SnapshotLatest? systemRow;
+    private SnapshotLatest? volumesRow;
+    private SystemSnapshot? system;
+    private VolumesSnapshot? volumes;
+    private string? primaryIp;
+    private List<string> systemErrors = new();
+    private List<string> volumesErrors = new();
+    private List<Alert> openAlerts = new();
+    private List<AgentGroup> groups = new();
+    private List<ChartData> charts = new();
+    private AlertThresholds thresholds = new();
+    private DateTime now;
+    private DateTime chartFrom;
+    private bool isAdmin;
+    private bool isDuplicate;
+    private string? message;
+    private bool isError;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "scheda")]
+    private string? Tab { get; set; }
+
+    [SupplyParameterFromQuery(Name = "giorni")]
+    private int? DaysParameter { get; set; }
+
+    [SupplyParameterFromForm(FormName = "group")]
+    private GroupModel GroupInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "mute")]
+    private MuteModel MuteInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "delete")]
+    private DeleteModel DeleteInput { get; set; } = default!;
+
+    private bool IsVolumesTab => string.Equals(Tab, "volumi", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSharesTab => string.Equals(Tab, "condivisioni", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSummaryTab => !IsVolumesTab && !IsSharesTab;
+
+    private bool HasNetworkData => systemRow?.SchemaVersion >= NetworkDisplay.NetworkSchemaVersion;
+
+    private int Days => DaysParameter is int d && d is 7 or 30 or 90 or 365 ? d : 30;
+
+    private string PageTitleText => (agent?.Hostname ?? "Endpoint") + " - Vedetta";
+
+    private string? ActorName => HttpContext.User.Identity?.Name;
+
+    private string StatusLabel => agent is null ? string.Empty : agent.Status switch
+    {
+        AgentStatus.Pending => "In attesa di approvazione",
+        AgentStatus.Disabled => "Disattivato",
+        _ => IsOnline ? "Online" : "Offline",
+    };
+
+    private string StatusClass => agent is null ? string.Empty : agent.Status switch
+    {
+        AgentStatus.Pending => "tag-wait",
+        AgentStatus.Disabled => "tag-plain",
+        _ => IsOnline ? "tag-ok" : "tag-alert",
+    };
+
+    private bool IsOnline => agent?.LastSeenAt is DateTime seen && now - seen < TimeSpan.FromMinutes(thresholds.OfflineMinutes);
+
+    protected override async Task OnInitializedAsync()
+    {
+        isAdmin = HttpContext.User.IsInRole(AppRoles.Admin);
+        var groupPosted = GroupInput is not null;
+        GroupInput ??= new();
+        MuteInput ??= new();
+        DeleteInput ??= new();
+        await LoadAsync();
+        if (agent is not null && !groupPosted)
+        {
+            GroupInput.GroupId = agent.GroupId?.ToString() ?? string.Empty;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        now = DateTime.UtcNow;
+        thresholds = await Settings.GetThresholdsAsync();
+        agent = await Db.Agents.AsNoTracking().Include(a => a.Group).FirstOrDefaultAsync(a => a.Id == Id);
+        if (agent is null)
+        {
+            return;
+        }
+
+        var machineGuid = agent.MachineGuid;
+        isDuplicate = !string.IsNullOrEmpty(machineGuid)
+            && await Db.Agents.AnyAsync(a => a.Id != Id && a.MachineGuid == machineGuid);
+        groups = await Db.AgentGroups.AsNoTracking().OrderBy(g => g.Name).ToListAsync();
+        var snapshots = await Db.LatestSnapshots.AsNoTracking().Where(s => s.AgentId == Id).ToListAsync();
+        systemRow = snapshots.FirstOrDefault(s => s.Type == SnapshotTypes.System);
+        volumesRow = snapshots.FirstOrDefault(s => s.Type == SnapshotTypes.Volumes);
+        system = EndpointQueries.ParseSystem(systemRow?.Data);
+        volumes = EndpointQueries.ParseVolumes(volumesRow?.Data);
+        primaryIp = NetworkDisplay.PrimaryIpv4(system);
+        systemErrors = EndpointQueries.ParseErrors(systemRow?.Errors);
+        volumesErrors = EndpointQueries.ParseErrors(volumesRow?.Errors);
+        openAlerts = (await Db.Alerts.AsNoTracking().Where(a => a.AgentId == Id && a.ResolvedAt == null).ToListAsync())
+            .OrderBy(a => AlertSeverity.Rank(a.Severity))
+            .ThenByDescending(a => a.OpenedAt)
+            .ToList();
+
+        if (IsVolumesTab && volumes is not null)
+        {
+            await LoadChartsAsync(volumes);
+        }
+    }
+
+    private async Task LoadChartsAsync(VolumesSnapshot snapshot)
+    {
+        chartFrom = now.AddDays(-Days);
+        var from = chartFrom;
+        var metrics = await Db.VolumeMetrics.AsNoTracking()
+            .Where(m => m.AgentId == Id && m.Ts >= from)
+            .OrderBy(m => m.Ts)
+            .Select(m => new { m.VolumeKey, m.Ts, m.TotalBytes, m.FreeBytes })
+            .ToListAsync();
+
+        charts = snapshot.Volumes
+            .Select(v =>
+            {
+                var points = metrics
+                    .Where(m => m.VolumeKey == v.Key)
+                    .Select(m => new ChartPoint(m.Ts, DisplayFormat.UsedPercent(m.TotalBytes, m.FreeBytes)))
+                    .ToList();
+                var caption = v.Name + (string.IsNullOrEmpty(v.Label) ? string.Empty : $" ({v.Label})");
+                return new ChartData(caption, VolumeChartSvg.Downsample(points, 300));
+            })
+            .ToList();
+    }
+
+    private string TabUrl(string tab) => $"endpoints/{Id}?scheda={tab}";
+
+    private static string RolesText(SystemSnapshot snapshot)
+    {
+        var labels = snapshot.Roles.Select(r => r switch
+        {
+            SystemRoles.DomainController => "domain controller",
+            SystemRoles.HyperV => "Hyper-V",
+            SystemRoles.FileServer => "file server",
+            SystemRoles.IscsiTarget => "iSCSI Target",
+            _ => r,
+        }).ToList();
+        return labels.Count == 0 ? "-" : string.Join(", ", labels);
+    }
+
+    private async Task RunAsync(Func<Task<AdminResult>> action)
+    {
+        if (!isAdmin)
+        {
+            message = "Solo un amministratore può modificare l'endpoint.";
+            isError = true;
+            return;
+        }
+
+        var result = await action();
+        message = result.Message;
+        isError = !result.Succeeded;
+        await LoadAsync();
+    }
+
+    private Task ApproveAsync() => RunAsync(() => Admin.ApproveAsync(Id, ActorName));
+
+    private Task EnableAsync() => RunAsync(() => Admin.SetEnabledAsync(Id, true, ActorName));
+
+    private Task DisableAsync() => RunAsync(() => Admin.SetEnabledAsync(Id, false, ActorName));
+
+    private Task ResetAsync() => RunAsync(() => Admin.ResetIdentityAsync(Id, ActorName));
+
+    private Task UnmuteAsync() => RunAsync(() => Admin.MuteAsync(Id, null, ActorName, null));
+
+    private Task ChangeGroupAsync() =>
+        RunAsync(() => Admin.SetGroupAsync(Id, int.TryParse(GroupInput.GroupId, out var groupId) ? groupId : null, ActorName));
+
+    private Task MuteAsync()
+    {
+        if (!Time.TryParseLocalDate(MuteInput.Until, out var dayStartUtc))
+        {
+            message = "Indica la data fino a cui silenziare gli avvisi.";
+            isError = true;
+            return Task.CompletedTask;
+        }
+
+        // "Fino al" comprende tutta la giornata indicata.
+        var untilUtc = dayStartUtc.AddDays(1);
+        return RunAsync(() => Admin.MuteAsync(Id, untilUtc, ActorName, Time.FormatDate(dayStartUtc.AddHours(12))));
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (!DeleteInput.Confirm)
+        {
+            message = "Spunta la conferma per eliminare l'endpoint.";
+            isError = true;
+            return;
+        }
+
+        if (!isAdmin)
+        {
+            message = "Solo un amministratore può eliminare l'endpoint.";
+            isError = true;
+            return;
+        }
+
+        var result = await Admin.DeleteAsync(Id, ActorName);
+        if (result.Succeeded)
+        {
+            Navigation.NavigateTo("endpoints");
+            return;
+        }
+
+        message = result.Message;
+        isError = true;
+    }
+
+    private sealed record ChartData(string Caption, List<ChartPoint> Points);
+
+    private sealed class GroupModel
+    {
+        public string GroupId { get; set; } = string.Empty;
+    }
+
+    private sealed class MuteModel
+    {
+        public string? Until { get; set; }
+    }
+
+    private sealed class DeleteModel
+    {
+        public bool Confirm { get; set; }
+    }
+}

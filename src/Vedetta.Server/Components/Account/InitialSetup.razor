@@ -1,0 +1,101 @@
+@page "/setup"
+@inject ISetupService FirstRun
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject AuditLogger Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Configurazione iniziale - Vedetta</PageTitle>
+
+<h1>Configurazione iniziale</h1>
+<p class="lead">
+    Crea il primo amministratore. Il codice di configurazione è nel log del server:
+    <code>docker compose logs server</code> nella cartella <code>deploy</code>.
+</p>
+
+<StatusMessage Errors="@errors" />
+
+<EditForm Model="Input" method="post" OnValidSubmit="CreateAsync" FormName="setup">
+    <DataAnnotationsValidator />
+    <div class="field">
+        <label for="setup-code">Codice di configurazione</label>
+        <InputText id="setup-code" class="code-input" @bind-Value="Input.SetupCode" autocomplete="off" placeholder="XXXX-XXXX-XXXX" autofocus />
+        <ValidationMessage For="() => Input.SetupCode" />
+    </div>
+    <div class="field">
+        <label for="username">Nome utente</label>
+        <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" />
+        <ValidationMessage For="() => Input.UserName" />
+    </div>
+    <div class="field">
+        <label for="password">Password (almeno 12 caratteri)</label>
+        <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="new-password" />
+        <ValidationMessage For="() => Input.Password" />
+    </div>
+    <div class="field">
+        <label for="confirm">Ripeti la password</label>
+        <InputText id="confirm" type="password" @bind-Value="Input.ConfirmPassword" autocomplete="new-password" />
+        <ValidationMessage For="() => Input.ConfirmPassword" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-wide">Crea amministratore</button>
+</EditForm>
+
+@code {
+    private IReadOnlyList<string>? errors;
+
+    [SupplyParameterFromForm]
+    private SetupModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        // Disponibile solo finché non esiste alcun utente (docs/03-server.md).
+        if (!await FirstRun.IsSetupRequiredAsync())
+        {
+            Navigation.NavigateTo("account/login");
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        var userName = Input.UserName.Trim();
+        var result = await FirstRun.CreateFirstAdminAsync(Input.SetupCode, userName, Input.Password);
+        Input.Password = string.Empty;
+        Input.ConfirmPassword = string.Empty;
+
+        if (!result.Succeeded)
+        {
+            errors = result.Errors;
+            return;
+        }
+
+        var user = await UserManager.FindByNameAsync(userName);
+        if (user is null)
+        {
+            errors = new[] { "Amministratore creato, ma l'accesso automatico non è riuscito: accedi dalla pagina di login." };
+            return;
+        }
+
+        await SignInManager.SignInAsync(user, isPersistent: false);
+        await Audit.WriteAsync(AuditActions.SetupCompleted, user.UserName, user.UserName);
+        Navigation.NavigateTo("account/two-factor");
+    }
+
+    private sealed class SetupModel
+    {
+        [Required(ErrorMessage = "Inserisci il codice di configurazione.")]
+        public string SetupCode { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Inserisci il nome utente.")]
+        [StringLength(64, ErrorMessage = "Al massimo 64 caratteri.")]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Inserisci la password.")]
+        [StringLength(128, MinimumLength = 12, ErrorMessage = "La password deve contenere almeno 12 caratteri.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Compare(nameof(Password), ErrorMessage = "Le due password non coincidono.")]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

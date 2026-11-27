@@ -1,0 +1,217 @@
+@page "/account/two-factor"
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject SettingsService Settings
+@inject AuditLogger Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Verifica in due passaggi - Vedetta</PageTitle>
+
+<h1>Verifica in due passaggi</h1>
+
+<StatusMessage Message="@message" IsError="@isError" />
+
+@if (recoveryCodes is not null)
+{
+    <section class="panel panel-signal">
+        <h2>Codici di recupero</h2>
+        <p>
+            Salvali adesso in un posto sicuro, ad esempio nel gestore di password: non verranno più mostrati.
+            Ognuno vale una sola volta e serve per entrare se perdi il telefono.
+        </p>
+        <ul class="codes">
+            @foreach (var recoveryCode in recoveryCodes)
+            {
+                <li><code>@recoveryCode</code></li>
+            }
+        </ul>
+    </section>
+}
+
+@if (user is not null)
+{
+    if (enabled)
+    {
+        <section class="panel">
+            <p>La verifica in due passaggi è <strong>attiva</strong>. Codici di recupero ancora validi: <strong>@recoveryCodesLeft</strong>.</p>
+            @if (recoveryCodesLeft <= 3)
+            {
+                <p class="message error">Restano pochi codici di recupero: generane di nuovi.</p>
+            }
+            <div class="actions">
+                <form method="post" @onsubmit="RegenerateCodesAsync" @formname="regenerate-codes">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn">Genera nuovi codici di recupero</button>
+                </form>
+                @if (!required)
+                {
+                    <form method="post" @onsubmit="DisableAsync" @formname="disable-2fa">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-danger">Disattiva</button>
+                    </form>
+                }
+            </div>
+            @if (required)
+            {
+                <p class="muted">È obbligatoria per tutti gli utenti, quindi non si può disattivare. Se cambi telefono, chiedi a un amministratore di azzerarla.</p>
+            }
+        </section>
+    }
+    else
+    {
+        if (required)
+        {
+            <p class="message error">Un amministratore ha reso obbligatoria la verifica in due passaggi: configurala per continuare a usare Vedetta.</p>
+        }
+        <section class="panel">
+            <ol class="steps">
+                <li>Installa sul telefono un'app di autenticazione, ad esempio Microsoft Authenticator o Google Authenticator.</li>
+                <li>
+                    Inquadra il codice QR con l'app oppure inserisci a mano la chiave <code class="key">@formattedKey</code>
+                    <div class="qr"><img src="@qrDataUri" alt="Codice QR da inquadrare con l'app di autenticazione" /></div>
+                </li>
+                <li>Scrivi qui il codice di 6 cifre che l'app mostra per Vedetta.</li>
+            </ol>
+            <EditForm Model="EnableInput" method="post" OnValidSubmit="EnableAsync" FormName="enable-2fa" class="form-narrow">
+                <DataAnnotationsValidator />
+                <div class="field">
+                    <label for="code">Codice</label>
+                    <InputText id="code" class="code-input" @bind-Value="EnableInput.Code" autocomplete="one-time-code" inputmode="numeric" />
+                    <ValidationMessage For="() => EnableInput.Code" />
+                </div>
+                <button type="submit" class="btn btn-primary">Attiva</button>
+            </EditForm>
+        </section>
+    }
+}
+
+@code {
+    private ApplicationUser? user;
+    private bool enabled;
+    private bool required;
+    private int recoveryCodesLeft;
+    private string? formattedKey;
+    private string? qrDataUri;
+    private IReadOnlyList<string>? recoveryCodes;
+    private string? message;
+    private bool isError;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "enable-2fa")]
+    private EnableModel EnableInput { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        EnableInput ??= new();
+        user = await UserManager.GetUserAsync(HttpContext.User);
+        if (user is null)
+        {
+            Navigation.NavigateTo("account/login");
+            return;
+        }
+
+        required = await Settings.GetRequireTwoFactorAsync();
+        await LoadStateAsync(user);
+    }
+
+    private async Task LoadStateAsync(ApplicationUser current)
+    {
+        enabled = await UserManager.GetTwoFactorEnabledAsync(current);
+        if (enabled)
+        {
+            recoveryCodesLeft = await UserManager.CountRecoveryCodesAsync(current);
+            formattedKey = null;
+            qrDataUri = null;
+            return;
+        }
+
+        var key = await UserManager.GetAuthenticatorKeyAsync(current);
+        if (string.IsNullOrEmpty(key))
+        {
+            await UserManager.ResetAuthenticatorKeyAsync(current);
+            // La chiave nuova cambia il security stamp: si aggiorna il cookie per non perdere la sessione.
+            await SignInManager.RefreshSignInAsync(current);
+            key = await UserManager.GetAuthenticatorKeyAsync(current) ?? string.Empty;
+        }
+
+        formattedKey = TwoFactorCode.FormatKey(key);
+        qrDataUri = QrCodeImage.ToPngDataUri(TwoFactorCode.AuthenticatorUri(current.UserName ?? string.Empty, key));
+    }
+
+    private async Task EnableAsync()
+    {
+        if (user is null)
+        {
+            return;
+        }
+
+        var code = TwoFactorCode.NormalizeTotp(EnableInput.Code);
+        EnableInput.Code = string.Empty;
+        var valid = await UserManager.VerifyTwoFactorTokenAsync(user, UserManager.Options.Tokens.AuthenticatorTokenProvider, code);
+        if (!valid)
+        {
+            message = "Codice non valido. Controlla che l'ora del telefono sia corretta e riprova.";
+            isError = true;
+            return;
+        }
+
+        await UserManager.SetTwoFactorEnabledAsync(user, true);
+        var codes = await UserManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
+        recoveryCodes = codes?.ToList();
+        await SignInManager.RefreshSignInAsync(user);
+        await Audit.WriteAsync(AuditActions.TwoFactorEnabled, user.UserName, user.UserName);
+
+        message = "Verifica in due passaggi attivata.";
+        isError = false;
+        await LoadStateAsync(user);
+    }
+
+    private async Task RegenerateCodesAsync()
+    {
+        if (user is null)
+        {
+            return;
+        }
+
+        var codes = await UserManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10);
+        recoveryCodes = codes?.ToList();
+        await Audit.WriteAsync(AuditActions.RecoveryCodesRegenerated, user.UserName, user.UserName);
+
+        message = "Nuovi codici di recupero generati: quelli vecchi non valgono più.";
+        isError = false;
+        await LoadStateAsync(user);
+    }
+
+    private async Task DisableAsync()
+    {
+        if (user is null)
+        {
+            return;
+        }
+
+        if (required)
+        {
+            message = "La verifica in due passaggi è obbligatoria e non si può disattivare.";
+            isError = true;
+            return;
+        }
+
+        await UserManager.SetTwoFactorEnabledAsync(user, false);
+        await UserManager.ResetAuthenticatorKeyAsync(user);
+        await SignInManager.RefreshSignInAsync(user);
+        await Audit.WriteAsync(AuditActions.TwoFactorDisabled, user.UserName, user.UserName);
+
+        message = "Verifica in due passaggi disattivata.";
+        isError = false;
+        await LoadStateAsync(user);
+    }
+
+    private sealed class EnableModel
+    {
+        [Required(ErrorMessage = "Inserisci il codice mostrato dall'app.")]
+        [StringLength(10, ErrorMessage = "Il codice è di 6 cifre.")]
+        public string Code { get; set; } = string.Empty;
+    }
+}

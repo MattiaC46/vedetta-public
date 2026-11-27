@@ -1,0 +1,101 @@
+@page "/account/login"
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject ISetupService FirstRun
+@inject AuditLogger Audit
+@inject NavigationManager Navigation
+
+<PageTitle>Accedi - Vedetta</PageTitle>
+
+<h1>Accedi</h1>
+
+<StatusMessage Message="@errorMessage" IsError="true" />
+
+<EditForm Model="Input" method="post" OnValidSubmit="LoginAsync" FormName="login">
+    <DataAnnotationsValidator />
+    <div class="field">
+        <label for="username">Nome utente</label>
+        <InputText id="username" @bind-Value="Input.UserName" autocomplete="username" autofocus />
+        <ValidationMessage For="() => Input.UserName" />
+    </div>
+    <div class="field">
+        <label for="password">Password</label>
+        <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" />
+        <ValidationMessage For="() => Input.Password" />
+    </div>
+    <button type="submit" class="btn btn-primary btn-wide">Accedi</button>
+</EditForm>
+
+@code {
+    private string? errorMessage;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private LoginModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        if (HttpMethods.IsGet(HttpContext.Request.Method) && await FirstRun.IsSetupRequiredAsync())
+        {
+            Navigation.NavigateTo("setup");
+        }
+    }
+
+    private async Task LoginAsync()
+    {
+        var userName = Input.UserName.Trim();
+        var result = await SignInManager.PasswordSignInAsync(userName, Input.Password, isPersistent: false, lockoutOnFailure: true);
+        Input.Password = string.Empty;
+
+        if (result.Succeeded)
+        {
+            await Audit.WriteAsync(AuditActions.LoginSuccess, userName, details: new { method = "password" });
+            Navigation.NavigateTo(UrlSafety.LocalOrRoot(ReturnUrl));
+            return;
+        }
+
+        if (result.RequiresTwoFactor)
+        {
+            Navigation.NavigateTo("account/login-2fa" + ReturnQuery());
+            return;
+        }
+
+        var exists = await UserManager.FindByNameAsync(userName) is not null;
+        if (result.IsLockedOut)
+        {
+            await Audit.WriteAsync(AuditActions.LoginLockedOut, userName);
+            errorMessage = "Account bloccato (troppi tentativi o blocco da un amministratore). Riprova tra 15 minuti o rivolgiti a un amministratore.";
+            return;
+        }
+
+        if (exists)
+        {
+            await Audit.WriteAsync(AuditActions.LoginFailed, userName);
+        }
+        else
+        {
+            await Audit.WriteAsync(AuditActions.LoginFailed, null, details: new { attemptedUserName = userName });
+        }
+
+        errorMessage = "Nome utente o password non validi.";
+    }
+
+    private string ReturnQuery() =>
+        UrlSafety.IsLocal(ReturnUrl) ? "?ReturnUrl=" + Uri.EscapeDataString(ReturnUrl!) : string.Empty;
+
+    private sealed class LoginModel
+    {
+        [Required(ErrorMessage = "Inserisci il nome utente.")]
+        public string UserName { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Inserisci la password.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

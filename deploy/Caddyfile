@@ -1,0 +1,36 @@
+# HTTPS sull'IP della VM con la CA interna di Caddy (D-13).
+{
+	# Chi si collega a un IP non invia SNI: indica a Caddy quale certificato presentare.
+	default_sni {$VEDETTA_SERVER_IP}
+	# Non tentare di installare la CA nel sistema del container.
+	skip_install_trust
+}
+
+https://{$VEDETTA_SERVER_IP} {
+	tls internal
+
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Solo risorse del server stesso. 'unsafe-inline' sugli stili serve all'interfaccia di
+		# riconnessione di Blazor; data: sulle immagini al codice QR della 2FA.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Certificato radice della CA interna (pubblico, D-16): l'agent lo scarica e lo accetta
+	# solo se la sua impronta SHA-256 coincide con CertThumbprint della GPO.
+	handle /vedetta-root.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		file_server
+	}
+
+	handle {
+		reverse_proxy server:8080
+	}
+}

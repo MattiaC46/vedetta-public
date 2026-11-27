@@ -1,0 +1,140 @@
+@page "/"
+@using Microsoft.EntityFrameworkCore
+@inject EndpointQueries Queries
+@inject MonitoringSettings Settings
+@inject VedettaDbContext Db
+@inject TimeDisplay Time
+
+<PageTitle>Panoramica - Vedetta</PageTitle>
+
+<h1>Panoramica</h1>
+
+@if (rows.Count == 0)
+{
+    <section class="panel panel-signal">
+        <h2>Nessun endpoint registrato</h2>
+        <p>
+            Per iniziare crea un token in <a href="admin/enrollment">Registrazione agent</a> e installa l'agent con
+            <code>Install-VedettaAgent.ps1</code> (manuale o script di avvio GPO, vedi docs/10-deploy-agent-gpo.md).
+        </p>
+    </section>
+}
+else
+{
+    <div class="stats">
+        <a class="stat" href="endpoints?stato=online">
+            <span class="stat-value">@online</span>
+            <span class="stat-label">Endpoint online</span>
+        </a>
+        <a class="stat @(offline > 0 ? "stat-alert" : null)" href="endpoints?stato=offline">
+            <span class="stat-value">@offline</span>
+            <span class="stat-label">Endpoint offline</span>
+        </a>
+        @if (pending > 0)
+        {
+            <a class="stat stat-warn" href="endpoints?stato=attesa">
+                <span class="stat-value">@pending</span>
+                <span class="stat-label">In attesa di approvazione</span>
+            </a>
+        }
+        <a class="stat @(critical > 0 ? "stat-alert" : null)" href="alerts">
+            <span class="stat-value">@critical</span>
+            <span class="stat-label">Avvisi critici aperti</span>
+        </a>
+        <a class="stat @(warning > 0 ? "stat-warn" : null)" href="alerts">
+            <span class="stat-value">@warning</span>
+            <span class="stat-label">Altri avvisi aperti</span>
+        </a>
+    </div>
+
+    <div class="grid-2">
+        <section class="panel">
+            <h2>Avvisi aperti</h2>
+            @if (openAlerts.Count == 0)
+            {
+                <p class="muted">Nessun avviso aperto.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table table-dense">
+                        <tbody>
+                            @foreach (var alert in openAlerts)
+                            {
+                                <tr>
+                                    <td><SeverityTag Severity="@alert.Severity" /></td>
+                                    <td>
+                                        <a href="@($"endpoints/{alert.AgentId}")">@HostOf(alert.AgentId)</a><br />
+                                        @alert.Title
+                                    </td>
+                                    <td class="nowrap muted">@Time.FormatMinutes(alert.OpenedAt)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <p><a href="alerts">Tutti gli avvisi</a></p>
+            }
+        </section>
+
+        <section class="panel">
+            <h2>Volumi più pieni</h2>
+            @if (volumes.Count == 0)
+            {
+                <p class="muted">Ancora nessun dato sui volumi.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table class="table table-dense">
+                        <tbody>
+                            @foreach (var item in volumes)
+                            {
+                                <tr>
+                                    <td>
+                                        <a href="@($"endpoints/{item.Agent.Id}?scheda=volumi")">@item.Agent.Hostname</a>
+                                        <span class="muted">@item.Volume.Name @item.Volume.Label</span>
+                                    </td>
+                                    <td><UsageBar Percent="@item.Percent" Warning="@thresholds.VolumeWarningPercent" Critical="@thresholds.VolumeCriticalPercent"
+                                                  Title="@($"liberi {DisplayFormat.Bytes(item.Volume.FreeBytes)} su {DisplayFormat.Bytes(item.Volume.TotalBytes)}")" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private List<EndpointRow> rows = new();
+    private List<EndpointVolume> volumes = new();
+    private List<Alert> openAlerts = new();
+    private AlertThresholds thresholds = new();
+    private int online, offline, pending, critical, warning;
+
+    protected override async Task OnInitializedAsync()
+    {
+        thresholds = await Settings.GetThresholdsAsync();
+        (rows, var allVolumes) = await Queries.LoadAsync();
+        volumes = allVolumes.Take(8).ToList();
+
+        var active = rows.Where(r => r.Agent.Status == AgentStatus.Active).ToList();
+        online = active.Count(r => r.IsOnline);
+        offline = active.Count - online;
+        pending = rows.Count(r => r.Agent.Status == AgentStatus.Pending);
+
+        var alerts = await Db.Alerts.AsNoTracking().Where(a => a.ResolvedAt == null).ToListAsync();
+        critical = alerts.Count(a => a.Severity == AlertSeverity.Critical);
+        warning = alerts.Count - critical;
+        openAlerts = alerts
+            .OrderBy(a => AlertSeverity.Rank(a.Severity))
+            .ThenByDescending(a => a.OpenedAt)
+            .Take(10)
+            .ToList();
+    }
+
+    private string HostOf(Guid? agentId) =>
+        rows.FirstOrDefault(r => r.Agent.Id == agentId)?.Agent.Hostname ?? "endpoint eliminato";
+}

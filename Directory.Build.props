@@ -1,0 +1,13 @@
+<Project>
+  <!-- Impostazioni comuni a tutti i progetti della soluzione. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <Deterministic>true</Deterministic>
+    <Version>0.2.0</Version>
+    <Company>Vedetta</Company>
+    <Product>Vedetta</Product>
+    <Copyright>Copyright (c) 2026 Mattia Costantini. Licenza MIT.</Copyright>
+    <!-- Niente ImplicitUsings qui: su net472 includerebbe System.Net.Http, che non è referenziato. -->
+  </PropertyGroup>
+</Project>
