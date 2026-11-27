@@ -1,11 +1,11 @@
 # 9. Installazione del server (VM Linux)
 
-## VM attuale
-- Proxmox, Ubuntu Server 26.04 LTS
-- 2 vCPU, 4 GB RAM, disco 150 GB
-- IP statico. Non c'è un nome DNS: agent e browser usano `https://<IP>` (D-13)
+## Requisiti consigliati
+- Linux x86-64 con Docker Engine e Compose v2 (provato su Ubuntu Server 26.04 LTS), anche in una VM.
+- 2 vCPU, 4 GB di RAM (oppure 2 GB più swap), almeno 20 GB liberi su disco.
+- IP statico. Non serve un nome DNS: agent e browser usano `https://<IP>` (D-13).
 
-Con al massimo 20 endpoint (punto aperto 1 risolto) le risorse bastano (non c'è syslog, D-18). Con 4 GB la compilazione dell'immagine del server e i container in esecuzione stanno stretti: se `docker compose build` si interrompe per mancanza di memoria, aggiungere swap (es. 4 GB).
+Queste risorse bastano per alcune decine di endpoint (non c'è syslog, D-18). La memoria serve soprattutto per compilare l'immagine del server: se `docker compose build` si interrompe per mancanza di memoria, aggiungere swap (es. 4 GB). Requisiti in dettaglio nella [guida di installazione](installazione.md#cosa-serve).
 
 ## File in `deploy/`
 | File | Contenuto |
@@ -15,7 +15,7 @@ Con al massimo 20 endpoint (punto aperto 1 risolto) le risorse bastano (non c'è
 | `.env.example` | `VEDETTA_SERVER_IP`, `VEDETTA_TIMEZONE`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` |
 | `agent/Install-VedettaAgent.ps1` | script di installazione dell'agent (D-14, [10-deploy-agent-gpo](10-deploy-agent-gpo.md)) |
 
-Volumi Docker: `db_data` (database), `server_data` (`/data`, chiavi di Data Protection), `caddy_data` (CA interna di Caddy), `caddy_config`. Sono tutti dentro la VM e quindi coperti dal backup Proxmox (D-15).
+Volumi Docker: `db_data` (database), `server_data` (`/data`, chiavi di Data Protection), `caddy_data` (CA interna di Caddy), `caddy_config`. Stanno nello spazio di Docker della macchina: un backup o uno snapshot della VM li comprende tutti (D-15).
 
 ## Procedura
 Il modo più semplice è `scripts/installa-server.sh`, che esegue i passi 2-6 da solo: vedi la [guida di installazione](installazione.md). Qui sotto la procedura manuale.
@@ -51,7 +51,7 @@ Il modo più semplice è `scripts/installa-server.sh`, che esegue i passi 2-6 da
 9. Firewall dell'host:
    - Ubuntu (ufw): 443/tcp (e 80/tcp per il redirect) da LAN, 22/tcp dalla rete di amministrazione.
    - Attenzione: Docker scrive regole iptables proprie che possono scavalcare ufw per le porte pubblicate dai container (catena `DOCKER-USER`).
-10. Backup: per ora backup/snapshot della VM su Proxmox (D-15).
+10. Backup: backup o snapshot dell'intera VM dall'hypervisor, più eventualmente un `pg_dump` (vedi [guida di installazione](installazione.md#backup), D-15).
 
 ## Collaudo della fase 0
 Criteri di accettazione della [roadmap](roadmap.md), da verificare sulla VM:
@@ -81,4 +81,4 @@ Criteri di accettazione della [roadmap](roadmap.md), da verificare sulla VM:
 5. Creare una condivisione (anche nascosta, es. `Prova$`) e riavviare il servizio `VedettaAgent`: compare nella scheda; rimuoverla e riavviare: sparisce.
 
 ## Aggiornamento
-Dopo aver applicato e committato le modifiche: `docker compose up -d --build` nella cartella `deploy`. Dalla F0-4 le migrazioni del database vengono applicate all'avvio del server. Dalla fase 3 la variabile `VEDETTA_ROLE` non serve più: se è ancora nel proprio `deploy/.env` si può togliere (viene ignorata). Se è cambiato il `Caddyfile` (es. fase 1, D-16) serve anche `docker compose restart caddy`. Prima di un aggiornamento importante conviene uno snapshot della VM su Proxmox (D-15).
+Dopo aver applicato e committato le modifiche: `docker compose up -d --build` nella cartella `deploy`. Dalla F0-4 le migrazioni del database vengono applicate all'avvio del server. Dalla fase 3 la variabile `VEDETTA_ROLE` non serve più: se è ancora nel proprio `deploy/.env` si può togliere (viene ignorata). Se è cambiato il `Caddyfile` (es. fase 1, D-16) serve anche `docker compose restart caddy`. Prima di un aggiornamento importante conviene un backup o uno snapshot della VM (D-15).
