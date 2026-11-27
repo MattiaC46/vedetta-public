@@ -81,7 +81,7 @@ La configurazione è globale (impostazione `agents.collectors`, pagina "Soglie e
   ```json
   {
     "networkAdapters": [
-      { "name": "Ethernet0", "description": "vmxnet3 Ethernet Adapter", "macAddress": "00:50:56:AA:BB:CC",
+      { "name": "Ethernet0", "description": "Intel(R) Ethernet Connection", "macAddress": "02:00:00:AA:BB:CC",
         "dhcpEnabled": false,
         "addresses": [ { "address": "192.168.1.20", "prefixLength": 24 }, { "address": "fd00::20", "prefixLength": 64 } ],
         "gateways": ["192.168.1.1"], "dnsServers": ["192.168.1.10", "192.168.1.11"] }

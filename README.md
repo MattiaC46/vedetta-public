@@ -1,6 +1,6 @@
 # Vedetta
 
-Sistema centralizzato e leggero per monitorare gli endpoint Windows (server e client). Nasce per sostituire alcuni script PowerShell di report via mail con un agent installato tramite GPO e una dashboard web unica.
+Sistema centralizzato e leggero per monitorare gli endpoint Windows (server e client). Al posto di script PowerShell sparsi che mandano report via mail: un agent installato tramite GPO e una dashboard web unica.
 
 Non è un SIEM completo e non vuole esserlo: raccoglie poche informazioni mirate, le conserva nel tempo, segnala i problemi e soprattutto i **cambiamenti**.
 
@@ -39,7 +39,7 @@ Guida completa, dal server agli agent via GPO: [docs/installazione.md](docs/inst
 | `src/Vedetta.Agent` | Servizio Windows (.NET Framework 4.7.2): solo chiamate a Windows |
 | `src/Vedetta.Server` | API, dashboard Blazor, motore avvisi (.NET 10) |
 | `deploy` | Docker Compose per la VM Linux (PostgreSQL + server + Caddy) |
-| `policy` | Modello ADMX per configurare l'agent via GPO |
+| `policy` | Modello ADMX per configurare l'agent via GPO (previsto in fase 5; per ora si usano le Preferenze registro) |
 | `scripts` | `installa-server.sh` (installa o aggiorna il server), `pacchetto-agent.sh` (compila il pacchetto dell'agent), `verifica.sh` (build e test in container), `migrazione.sh` (genera una migrazione EF Core in container) |
 | `docs` | Specifiche di progetto: **leggerle prima di scrivere codice** |
 
@@ -52,6 +52,7 @@ L'agent non ha un MSI: si installa con uno script di avvio GPO (`Install-Vedetta
 3. [Server e dashboard](docs/03-server.md)
 4. [API agent ↔ server](docs/04-api.md)
 5. [Database](docs/05-database.md)
+6. (non più usato, D-18)
 7. [Avvisi e notifiche](docs/07-avvisi.md)
 8. [Sicurezza](docs/08-sicurezza.md)
 9. [Installazione server](docs/09-deploy-server.md)

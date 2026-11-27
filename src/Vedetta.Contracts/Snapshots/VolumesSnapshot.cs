@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Vedetta.Contracts.Snapshots;
 
 /// <summary>
-/// Volumi e iSCSI (collettore volumes): porting di Get-DatiVolumi e Get-DatiIscsi degli script PowerShell originali.
+/// Volumi e iSCSI (collettore volumes).
 /// Dimensioni sempre in byte.
 /// </summary>
 public class VolumesSnapshot

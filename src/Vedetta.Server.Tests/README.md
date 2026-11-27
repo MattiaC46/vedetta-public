@@ -1,2 +1,2 @@
 # Vedetta.Server.Tests (xUnit)
-Test di diff degli snapshot, regole di avviso, mapping API.
+Test di regole di avviso, API agent (autenticazione, limiti, registrazione), autenticazione della dashboard, modello del database; dalla fase 2 anche il diff degli snapshot.

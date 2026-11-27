@@ -14,7 +14,7 @@ Alternativa scartata: .NET 10 self-contained (pacchetto da 30-70 MB, aggiornamen
 > Modificata da D-14: la verifica della presenza di .NET 4.7.2 la fa lo script di installazione, non più un MSI.
 
 ## D-04 Collettore Hyper-V tramite PowerShell incorporato
-La logica di `Report-HyperV.ps1` è complessa e si appoggia al modulo Hyper-V. L'agent la esegue in un runspace PowerShell 5.1 interno al processo (riferimento `System.Management.Automation`), con lo script incluso come risorsa dell'assembly (non un file modificabile su disco), e riceve il risultato come JSON. Gli altri collettori sono scritti in C# con WMI/CIM e API Windows.
+La raccolta Hyper-V (VM, VHDX, checkpoint, replica, cluster) è complessa e si appoggia al modulo PowerShell Hyper-V. L'agent la esegue in un runspace PowerShell 5.1 interno al processo (riferimento `System.Management.Automation`), con lo script incluso come risorsa dell'assembly (non un file modificabile su disco), e riceve il risultato come JSON. Gli altri collettori sono scritti in C# con WMI/CIM e API Windows.
 Lo script incorporato è parte del codice dell'agent: non viene mai scaricato dal server (vedi regola di sicurezza in CONTRIBUTING.md).
 
 ## D-05 Comunicazione solo dall'agent verso il server (HTTPS)
@@ -33,7 +33,7 @@ Testo originale: per un ambiente piccolo/medio è sufficiente. È scritto come `
 Le soglie sono configurate in dashboard; l'agent non conosce le soglie e invia dati grezzi.
 
 ## D-09 Mail con MailKit
-Supporta sia 587 (STARTTLS) sia 465 (SSL implicito) e i relay senza autenticazione, superando il limite degli script attuali.
+Supporta sia 587 (STARTTLS) sia 465 (SSL implicito) e i relay senza autenticazione, compresi i provider che accettano solo SSL implicito.
 
 ## D-10 Autenticazione dashboard: utente e password + 2FA TOTP facoltativa
 ASP.NET Core Identity. Ruoli `Admin` e `Viewer`. 2FA attivabile dal singolo utente, rendibile obbligatoria da un Admin. Nessuna integrazione AD/LDAP nella prima versione.
@@ -43,14 +43,13 @@ ASP.NET Core Identity. Ruoli `Admin` e `Viewer`. 2FA attivabile dal singolo uten
 
 Testo originale: MSI con `MajorUpgrade` e stesso `UpgradeCode`: la nuova versione si pubblica nella GPO e sostituisce la precedente.
 
-## D-12 Sviluppo tramite chat del progetto Claude, repository sul server
-La VM Ubuntu 26.04 è **sia il server di produzione sia il posto dove vive il repository** (`~/vedetta`). Il codice viene scritto nelle chat del progetto su claude.ai e consegnato come zip di modifiche. Conseguenze:
-- Claude nelle chat non può compilare né eseguire i test sul server: ogni consegna va verificata con `scripts/verifica.sh` sulla VM e gli errori vanno riportati nella chat. Per questo le attività devono essere piccole (pochi file per consegna).
-- Formato di consegna: uno zip con i file **completi** nei loro percorsi relativi alla radice del repo, più `ELIMINA.txt` se servono cancellazioni; si applica con `scripts/applica-modifiche.sh`. Nella chat Claude indica anche il messaggio di commit.
+## D-12 Build e test in container, tutto compila su Linux
+> Riformulata da D-20: la prima versione descriveva anche il flusso di sviluppo interno, che non fa più parte del repository.
+
+Il repository si sviluppa su una macchina Linux con Docker (anche quella del server). Conseguenze:
 - Sul server non si installa l'SDK .NET: build e test girano nel container `mcr.microsoft.com/dotnet/sdk:10.0` (`scripts/verifica.sh`), l'immagine del server si costruisce con `docker compose build` (Dockerfile multi-stage).
 - Tutto deve compilare su Linux: la logica dell'agent indipendente da Windows sta in `Vedetta.Agent.Core` (netstandard2.0) con test net10.0; `Vedetta.Agent` (net472, con i reference assemblies) compila su Linux ma non si esegue. Niente `COMReference` nei .csproj (l'API Windows Update si usa con late binding).
-- Anche il pacchetto dell'agent si produce sulla VM (D-14); GitHub Actions esegue solo build e test su ubuntu-latest. L'agent completo si prova su una VM/PC Windows di test.
-- Dopo ogni push la conoscenza del progetto Claude va risincronizzata con GitHub.
+- Anche il pacchetto dell'agent si produce su Linux (D-14); GitHub Actions esegue build e test su ubuntu-latest. L'agent completo si prova su una VM/PC Windows di test.
 
 ## D-13 HTTPS su indirizzo IP con la CA interna di Caddy (nessun certificato da gestire)
 Il sistema è solo interno, senza nome DNS né CA aziendale: agent e browser raggiungono il server con `https://<IP della VM>`.
@@ -77,8 +76,8 @@ Decisione del 26/10/2026: non si usa WiX Toolset (condizioni della Open Source M
 - **Sicurezza**: la condivisione è leggibile da `Domain Computers` e scrivibile solo dagli amministratori di dominio, perché lo script gira come SYSTEM. Lo script arriva dalla GPO di dominio, non dal server Vedetta: la regola "l'agent non esegue script ricevuti dal server" resta rispettata. In fase 5 exe, DLL e script vengono firmati (punto aperto 9).
 Sostituisce D-11 e le parti di D-03 e D-12 che riguardavano l'MSI. Il progetto `src/Vedetta.Agent.Installer` viene eliminato e `Vedetta.Linux.slnf` non serve più (`scripts/verifica.sh` usa la soluzione completa).
 
-## D-15 Backup: per ora affidato a Proxmox
-La VM gira su Proxmox: per ora la protezione dei dati è il backup/snapshot della VM intera, che comprende database, volume di Caddy con la CA (D-13) e chiavi di Data Protection. Nella fase 0 non ci sono né backup automatico prima delle migrazioni né cron `pg_dump`. Prima di un aggiornamento importante del server è consigliato uno snapshot Proxmox. La strategia definitiva (eventuale `pg_dump` aggiuntivo, prova di ripristino) si decide in fase 5.
+## D-15 Backup: per ora affidato all'hypervisor
+Il server è pensato per girare in una VM: per ora la protezione dei dati è il backup/snapshot della VM intera fatto dall'hypervisor, che comprende database, volume di Caddy con la CA (D-13) e chiavi di Data Protection. Nella fase 0 non ci sono né backup automatico prima delle migrazioni né cron `pg_dump` (la [guida di installazione](installazione.md#backup) mostra un `pg_dump` manuale). Prima di un aggiornamento importante del server è consigliato uno snapshot della VM. La strategia definitiva (eventuale `pg_dump` aggiuntivo, prova di ripristino) si decide in fase 5.
 
 ## D-16 L'agent scarica la radice di Caddy e la verifica con l'impronta
 Fase 1. Durante la connessione TLS Caddy presenta il certificato del server e l'intermedio, **non la radice**: con la sola impronta l'agent non può verificare che la catena termini con la radice giusta.
@@ -88,10 +87,10 @@ Fase 1. Durante la connessione TLS Caddy presenta il certificato del server e l'
 - Se la radice cambia (volume di Caddy perso) l'agent rifiuta il nuovo certificato finché `CertThumbprint` non viene aggiornato nella GPO.
 
 ## D-17 `volume_metrics` non partizionata
-Fase 1, con al massimo 20 endpoint (punto aperto 1): circa 8.000 righe al giorno, meno di 3 milioni l'anno. Una tabella normale con indice (agent, volume, istante) basta e si gestisce con le migrazioni EF Core; la pulizia dei dati vecchi (fase 5, `MaintenanceJob`) sarà un `DELETE` per data. Se il numero di endpoint crescesse di molto si passa a una tabella partizionata per mese come previsto da D-06.
+Fase 1. Dimensionamento per qualche decina di endpoint: con 20 endpoint sono circa 8.000 righe al giorno, meno di 3 milioni l'anno. Una tabella normale con indice (agent, volume, istante) basta e si gestisce con le migrazioni EF Core; la pulizia dei dati vecchi (fase 5, `MaintenanceJob`) sarà un `DELETE` per data. Se il numero di endpoint crescesse di molto si passa a una tabella partizionata per mese come previsto da D-06.
 
 ## D-18 Niente eventi Windows, sessioni e syslog; sì indirizzi IP ed elenco condivisioni
-Decisione del 26/10/2026 (cambio di perimetro deciso dal committente).
+Decisione del 26/10/2026 (cambio di perimetro).
 - **Si tolgono** la vecchia fase 3 (eventi e sessioni) e la fase 4 (syslog):
   - agent: lettore eventi (bookmark, categorie, filtri), collettori `sessions` e `openFiles`;
   - API: `POST /events` e la sezione `events` di `GET /config`;
@@ -112,18 +111,17 @@ Decisione del 26/10/2026 (cambio di perimetro deciso dal committente).
 Sostituisce D-07 e la parte di D-06 su eventi e syslog.
 
 ## D-19 La fase 3 si fa prima della fase 2
-Decisione del 26/10/2026 (committente). Indirizzi IP ed elenco delle condivisioni servono subito, mentre la fase 2 non è ancora iniziata. Ordine delle fasi: 0, 1, 3, 2, 5; i numeri non cambiano.
+Decisione del 26/10/2026. Indirizzi IP ed elenco delle condivisioni servono subito, mentre la fase 2 non è ancora iniziata. Ordine delle fasi: 0, 1, 3, 2, 5; i numeri non cambiano.
 - Le parti della fase 3 che dipendono dalla fase 2 passano alla fase 2: permessi nella scheda Condivisioni (con esportazione CSV) e differenze di indirizzi IP e condivisioni nella tabella `changes`.
 - In fase 3 la scheda Condivisioni mostra solo l'elenco dal collettore `system`; il collettore `shares` (fase 2) aggiungerà i permessi nella stessa scheda.
 
 ## D-20 Repository pubblico con licenza MIT
-Decisione del 27/11/2026 (committente). Sostituisce la risposta al punto aperto 12 ("repository privato, nessuna licenza") e l'indicazione di [11-ambiente-sviluppo](11-ambiente-sviluppo.md) di tenere il repository privato.
+Decisione del 27/11/2026. Sostituisce la risposta al punto aperto 12 ("repository privato, nessuna licenza").
 - Vedetta diventa un repository **pubblico**, con licenza **MIT**, che altri possono scaricare e installare.
-- Si pubblica un **repository nuovo** con un solo commit iniziale: la cronologia attuale contiene indirizzi mail aziendali (negli script legacy e come autori dei commit) e non va pubblicata. Il repository privato attuale resta come archivio.
-- **`legacy/powershell` viene eliminato** (conteneva indirizzi reali). Per la logica ancora da portare nelle fasi 2 e 5 (permessi delle condivisioni, Hyper-V) si consulta l'archivio privato.
+- Il repository pubblico parte da un commit iniziale pulito: la cronologia dello sviluppo precedente e gli script PowerShell da cui il progetto è nato non sono pubblicati. La documentazione descrive il comportamento dei collettori senza rimandare a quegli script.
 - Installazione per terzi: `scripts/installa-server.sh` (crea `deploy/.env`, avvia, stampa impronta e codice di setup) e la guida [installazione](installazione.md).
 - Correzioni di sicurezza fatte prima della pubblicazione, dopo una revisione del codice:
   - **cartella dati dell'agent**: lo script di installazione e l'agent rifiutano o mettono da parte una `C:\ProgramData\Vedetta` creata da un utente o con junction, impostano proprietario e ACL, e si fermano se non ci riescono ([08-sicurezza](08-sicurezza.md));
   - **API agent**: corpo al massimo 4 MB dopo la decompressione, chiave API verificata prima di leggere il corpo, limite di frequenza per IP su tutte le chiamate, al massimo 256 volumi per snapshot in `volume_metrics` ([04-api](04-api.md));
   - **registrazione**: l'approvazione manuale è attiva in modo predefinito (`agents.manualApproval` assente vale `true`; sulle installazioni esistenti che non l'hanno mai salvata i nuovi agent passano in attesa, quelli già registrati non cambiano). Con l'approvazione manuale un agent attivo che si registra di nuovo senza "Azzera identità" torna in attesa, e gli agent non creano gruppi nuovi. Motivo: il token nella GPO è leggibile da ogni utente del dominio (SYSVOL).
-- **Flusso di sviluppo con le chat di claude.ai (D-12) fuori dal repository**: eliminati `CLAUDE.md`, `docs/progetto-claude.md` e `scripts/applica-modifiche.sh`. Le regole del progetto passano in `CONTRIBUTING.md`; [11-ambiente-sviluppo](11-ambiente-sviluppo.md) descrive un flusso normale (modifica, `scripts/verifica.sh`, commit). Di D-12 restano validi build e test in container e la compilazione su Linux.
+- Le regole del progetto sono in `CONTRIBUTING.md`; il flusso di sviluppo (modifica, `scripts/verifica.sh`, commit) è in [11-ambiente-sviluppo](11-ambiente-sviluppo.md). D-12 resta valida per build e test in container.

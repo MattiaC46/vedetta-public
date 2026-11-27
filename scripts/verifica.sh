@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compila ed esegue i test dentro il container ufficiale .NET 10 SDK:
 # sul server non serve installare l'SDK. GitHub Actions fa lo stesso (.github/workflows/ci.yml).
-# Uso: scripts/verifica.sh   (l'output va incollato nella chat se ci sono errori)
+# Uso: scripts/verifica.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

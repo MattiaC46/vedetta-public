@@ -10,8 +10,7 @@ using Vedetta.Contracts.Snapshots;
 namespace Vedetta.Agent.Collectors;
 
 /// <summary>
-/// Collettore volumes: porting di Get-DatiVolumi e Get-DatiIscsi (script PowerShell originali)
-/// con WMI al posto dei cmdlet (D-04). Il mapping volumi/dischi è in VolumeBuilder (testato).
+/// Collettore volumes: volumi e iSCSI letti con WMI anziché con i cmdlet PowerShell (D-04). Il mapping volumi/dischi è in VolumeBuilder (testato).
 /// </summary>
 internal sealed class VolumesCollector : ICollector
 {

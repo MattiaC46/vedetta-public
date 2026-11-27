@@ -30,7 +30,7 @@
 - Ogni pagina richiede l'accesso, quelle sotto `/admin` il ruolo `Admin`. Anonimi solo: pagine di accesso, `/setup`, `/error`, `/health` e i file statici.
 - Registro attività di tutte le azioni amministrative e degli accessi.
 - Intestazioni di sicurezza impostate in Caddy: `Content-Security-Policy` (solo risorse del server; `style-src 'unsafe-inline'` per l'interfaccia di riconnessione di Blazor, `img-src data:` per il QR code della 2FA), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`. HSTS non è impostato: i browser lo ignorano quando il sito è un indirizzo IP (D-13).
-- Chiavi di Data Protection in `/data/keys` (volume `server_data`), non cifrate a riposo: sono protette come il resto della VM (D-15).
+- Chiavi di Data Protection in `/data/keys` (volume `server_data`), non cifrate a riposo: sono protette come il resto della macchina del server (backup compresi, D-15).
 - La dashboard deve essere raggiungibile solo dalla LAN/VPN, non esposta su Internet.
 
 ## Server Linux

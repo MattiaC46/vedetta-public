@@ -12,7 +12,7 @@ I dettagli e le scelte tecniche sono in [09-deploy-server](09-deploy-server.md) 
 |---|---|---|
 | Sistema | Linux x86-64 con Docker Engine e Compose v2 | provato su Ubuntu Server 26.04 LTS; altre distribuzioni con Docker recente dovrebbero funzionare |
 | CPU | 2 vCPU | |
-| RAM | 2 GB + 2 GB di swap (consigliati 4 GB) | in esercizio i container usano circa 200 MB; serve memoria soprattutto per compilare l'immagine |
+| RAM | 4 GB (oppure 2 GB con 4 GB di swap) | in esercizio i container usano circa 200 MB; serve memoria soprattutto per compilare l'immagine |
 | Disco | 20 GB liberi | immagini Docker e cache di compilazione circa 3 GB, più il database (circa 1 GB l'anno ogni 20 endpoint) |
 | Rete | **indirizzo IP statico**, porte 443 (e 80) raggiungibili dagli endpoint e dai PC degli amministratori | non serve un nome DNS né un certificato: Vedetta usa una CA interna (D-13) |
 
@@ -86,12 +86,12 @@ sudo ufw allow from 192.0.2.0/24 to any port 80 proto tcp
 sudo ufw allow from <rete-amministrazione> to any port 22 proto tcp
 sudo ufw enable
 ```
-Attenzione: Docker scrive regole iptables proprie che **scavalcano ufw** per le porte pubblicate dai container (80 e 443). Per limitarle davvero servono regole nella catena `DOCKER-USER` oppure il firewall perimetrale o di Proxmox/hypervisor.
+Attenzione: Docker scrive regole iptables proprie che **scavalcano ufw** per le porte pubblicate dai container (80 e 443). Per limitarle davvero servono regole nella catena `DOCKER-USER` oppure il firewall perimetrale o dell'hypervisor.
 
 ## Parte 2: agent Windows
 
 ### 6. Preparare la registrazione
-Nella dashboard, **Amministrazione → Registrazione agent**: creare un token di registrazione e l'approvazione manuale dei nuovi agent è attiva in modo predefinito. **Lasciarla attiva:** i valori delle Preferenze registro di una GPO sono in SYSVOL, leggibile da qualsiasi utente del dominio, quindi il token non è un segreto vero. Dare al token una scadenza breve e revocarlo a distribuzione finita: gli agent già registrati continuano a funzionare. In **Soglie e raccolta** controllare soglie e intervalli.
+Nella dashboard, **Amministrazione → Registrazione agent**: creare un token di registrazione. L'approvazione manuale dei nuovi agent è attiva in modo predefinito: **lasciarla attiva**, perché i valori delle Preferenze registro di una GPO sono in SYSVOL, leggibile da qualsiasi utente del dominio, quindi il token non è un segreto vero. Dare al token una scadenza breve e revocarlo a distribuzione finita: gli agent già registrati continuano a funzionare. In **Soglie e raccolta** controllare soglie e intervalli.
 
 ### 7. Compilare il pacchetto
 Sul server:
@@ -110,7 +110,7 @@ Risultato: la cartella `~/vedetta-agent/` (con `Install-VedettaAgent.ps1` e `Age
    | `ServerUrl` | `https://<IP del server>` |
    | `EnrollmentToken` | il token del passo 6 |
    | `CertThumbprint` | l'impronta stampata da `installa-server.sh` (64 caratteri esadecimali) |
-   | `Group` | facoltativo, es. `Server` o `Client` |
+   | `Group` | facoltativo, es. `Server` o `Client`: il gruppo va creato prima in **Amministrazione → Gruppi** (con l'approvazione manuale gli agent non lo creano) |
 
 3. Nella stessa GPO, **Criteri → Impostazioni di Windows → Script → Avvio**, aggiungere:
    - Nome script: `powershell.exe`

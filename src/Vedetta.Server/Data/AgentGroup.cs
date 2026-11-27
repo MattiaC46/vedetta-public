@@ -1,6 +1,6 @@
 namespace Vedetta.Server.Data;
 
-/// <summary>Gruppo di endpoint (es. "Server", "Client Sede Torino"), tabella agent_groups.</summary>
+/// <summary>Gruppo di endpoint (es. "Server", "Client Sede A"), tabella agent_groups.</summary>
 public class AgentGroup
 {
     public int Id { get; set; }

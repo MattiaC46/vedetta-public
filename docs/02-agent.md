@@ -12,7 +12,7 @@
 | Radice del server | `C:\ProgramData\Vedetta\server-root.cer` (CA radice di Caddy verificata con `CertThumbprint`, D-16) |
 | Ripristino servizio | riavvio automatico dopo 1 min ai primi tre errori |
 
-Sistemi supportati: Windows 10/11, Windows Server 2016 (con .NET 4.7.2), 2019, 2022, 2025. Solo x64. Nell'ambiente attuale i server sono Windows Server 2019 e 2022, che includono già .NET 4.7.2.
+Sistemi supportati: Windows 10/11, Windows Server 2016 (con .NET 4.7.2), 2019, 2022, 2025. Solo x64. Windows Server 2019+ e Windows 10 1803+ includono già .NET 4.7.2.
 
 Prova da riga di comando (PowerShell come amministratore, servizio fermo): `& 'C:\Program Files\Vedetta\Agent\Vedetta.Agent.exe' --console` (Ctrl+C per uscire); `--version` stampa la versione.
 
@@ -27,7 +27,7 @@ Ordine di precedenza, valore per valore: prima la chiave di policy (GPO), poi qu
 | `ServerUrl` | REG_SZ | es. `https://192.168.1.50` (solo https) |
 | `EnrollmentToken` | REG_SZ | token di registrazione generato in dashboard |
 | `CertThumbprint` | REG_SZ | facoltativo: impronta SHA-256 della CA radice di Caddy (pinning, D-13 e D-16); spazi, due punti e trattini sono ignorati |
-| `Group` | REG_SZ | facoltativo: gruppo proposto in registrazione (es. "Server", "Client Sede Torino"); se non esiste il server lo crea |
+| `Group` | REG_SZ | facoltativo: gruppo proposto in registrazione (es. "Server", "Client Sede A"). Se non esiste, il server lo crea solo con l'approvazione manuale disattivata; con l'approvazione manuale (predefinita) il gruppo va creato prima in dashboard, altrimenti l'agent resta senza gruppo (D-20) |
 | `LogLevel` | REG_SZ | `Information` (predefinito) o `Debug` |
 
 Parametri corrispondenti dello script: `-ServerUrl`, `-EnrollmentToken`, `-CertThumbprint`, `-Group`. L'agent rilegge il registro ogni 5 minuti: se cambiano `ServerUrl` o `CertThumbprint` riapre la connessione (con un `ServerUrl` diverso si registra di nuovo).
@@ -51,8 +51,6 @@ Tutti gli altri parametri (intervalli e parametri dei collettori) arrivano dal s
 ## Collettori
 Ogni collettore: nome, intervallo (dal server), timeout, flag "abilitato", e un controllo `IsApplicable()` (es. Hyper-V solo se il ruolo è installato). Un collettore che va in errore non blocca gli altri: l'errore viene inviato al server nello snapshot (`errors[]`) e mostrato in dashboard. Se la raccolta fallisce del tutto (o supera il timeout, predefinito 5 min) lo snapshot arriva senza dati e il server conserva i dati precedenti.
 
-Logica di riferimento: gli script PowerShell originali, nell'archivio privato del progetto (D-20).
-
 ### `system` – inventario (avvio + 24 h, e al cambio di LastBootUpTime)
 Implementato in fase 1. Dato che l'agent riparte a ogni avvio del sistema, il cambio di LastBootUpTime coincide con la raccolta all'avvio.
 - `Win32_ComputerSystem`: produttore, modello, dominio, ruolo nel dominio (DomainRole), RAM totale
@@ -70,14 +68,14 @@ Dalla fase 3 (`schemaVersion` 2, D-18; implementato) anche:
 Il mapping (prefissi, filtri sugli indirizzi, tipi di condivisione) è in `Vedetta.Agent.Core` (`NetworkBuilder`, `ShareListBuilder`), coperto da test. Un errore in una delle due letture finisce in `errors[]` e non blocca il resto dell'inventario. Il server accetta sia la versione 1 sia la 2.
 
 ### `volumes` – volumi e iSCSI (15 min)
-Implementato in fase 1. Porting di `Get-DatiVolumi` e `Get-DatiIscsi` in `Comune.ps1` con WMI:
+Implementato in fase 1, con WMI:
 - volumi da `Win32_Volume` (DriveType 3, esclusi quelli senza lettera né punto di montaggio e quelli a capacità zero): nome, etichetta, file system, totale, libero, chiave stabile (DeviceID); disco fisico, tipo di bus e salute da `MSFT_Disk`/`MSFT_Partition` (`root\Microsoft\Windows\Storage`) tramite i percorsi di accesso; i Cluster Shared Volumes compaiono con file system CSVFS;
 - iSCSI Initiator (solo se il servizio MSiSCSI è avviato): sessioni (`MSFT_iSCSISession`) con portale, stato, preferito e dischi associati, target rilevati collegati e non collegati (`MSFT_iSCSITarget`), dischi con bus iSCSI con stato offline/sola lettura e volumi;
 - iSCSI Target Server (solo con il servizio `WinTarget`): target esportati, LUN e dischi virtuali da `WT_Host`, `WT_LUNMapping`, `WT_Disk` (`root\wmi`), da verificare su un server reale (punto aperto 13).
 Il mapping volumi/dischi è in `Vedetta.Agent.Core` (`VolumeBuilder`), coperto da test.
 
 ### `shares` – condivisioni e permessi (24 h)
-Porting di `Report-Condivisioni.ps1`: per ogni condivisione non amministrativa permessi di condivisione e NTFS (identità, consenti/nega, diritti, ambito, ereditato), proprietario, ereditarietà disattivata, sottocartelle con permessi espliciti fino a `depth` livelli e massimo `maxFolders` cartelle. Esclusioni configurabili. Thread a priorità bassa. Le identità vengono inviate con SID e nome risolto. L'elenco delle condivisioni senza permessi arriva già dal collettore `system` (fase 3): i permessi si aggiungono nella stessa scheda Condivisioni della dashboard.
+Per ogni condivisione non amministrativa permessi di condivisione e NTFS (identità, consenti/nega, diritti, ambito, ereditato), proprietario, ereditarietà disattivata, sottocartelle con permessi espliciti fino a `depth` livelli e massimo `maxFolders` cartelle. Esclusioni configurabili. Thread a priorità bassa. Le identità vengono inviate con SID e nome risolto. L'elenco delle condivisioni senza permessi arriva già dal collettore `system` (fase 3): i permessi si aggiungono nella stessa scheda Condivisioni della dashboard.
 
 ### `localAdmins` – gruppo Administrators (1 h)
 Membri del gruppo con SID `S-1-5-32-544` (nome, SID, tipo: utente/gruppo, locale/dominio). Sui domain controller è il gruppo builtin del dominio. Il server calcola le differenze: una modifica si vede al più entro l'intervallo del collettore (gli eventi 4732/4733 non si leggono, D-18).
@@ -92,7 +90,7 @@ Membri del gruppo con SID `S-1-5-32-544` (nome, SID, tipo: utente/gruppo, locale
 `MSFT_PhysicalDisk` (nome, seriale, tipo SSD/HDD, bus, dimensione, HealthStatus, OperationalStatus) e `MSFT_StorageReliabilityCounter` (temperatura, usura, errori di lettura non corretti, ore di accensione) quando disponibili. Nota: dietro controller RAID hardware Windows vede solo il disco logico; il controllo dei dischi fisici richiede gli strumenti del produttore (fuori ambito, vedi punti aperti).
 
 ### `hyperv` (15 min, solo con ruolo Hyper-V)
-Esegue lo script incorporato derivato da `Report-HyperV.ps1` (vedi D-04), adattato per restituire solo dati (niente HTML, niente mail), serializzati in JSON. Include VM, stato, heartbeat, uptime, CPU/RAM, schede di rete, replica, checkpoint, ISO, VHDX (tipo, dimensioni, catena, volume), VHDX orfani, host, switch virtuali, nodi cluster.
+Esegue uno script PowerShell incorporato nell'agent (vedi D-04) che restituisce solo dati, serializzati in JSON. Include VM, stato, heartbeat, uptime, CPU/RAM, schede di rete, replica, checkpoint, ISO, VHDX (tipo, dimensioni, catena, volume), VHDX orfani, host, switch virtuali, nodi cluster.
 
 ## Consumo risorse
 Obiettivo: CPU media < 1%, RAM < 80 MB. La scansione delle condivisioni e la ricerca Windows Update girano una alla volta, a priorità bassa, mai in contemporanea.

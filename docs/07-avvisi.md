@@ -23,13 +23,13 @@
 | `admins.changed` | membri del gruppo Administrators cambiati | warning | evento |
 | `shares.changed` | condivisione aggiunta/rimossa o permessi cambiati | info | evento |
 | `hyperv.vmCritical` | VM in stato critico o heartbeat perso con VM accesa | critical | stato |
-| `hyperv.vmOff` | VM spenta (disattivata per default, come `AllarmeVMSpente`) | warning | stato |
+| `hyperv.vmOff` | VM spenta (regola disattivata in modo predefinito) | warning | stato |
 | `hyperv.checkpointOld` | checkpoint più vecchio di 7 giorni | warning | stato |
 | `hyperv.vhdxMissing` | VHDX collegato a una VM non trovato | critical | stato |
 
 `admins.changed` e `shares.changed` nascono dal diff degli snapshot, quindi arrivano entro l'intervallo del collettore. Le regole basate su eventi di Windows e syslog (`disk.errors`, `system.crash`, `logon.*`, `syslog.*`) sono state tolte da D-18.
 
-Le soglie dei volumi sono sovrascrivibili per singolo volume (es. un volume di backup sempre al 95%). Esclusioni per VM come `VMEscluse` negli script.
+Le soglie dei volumi sono sovrascrivibili per singolo volume (es. un volume di backup sempre al 95%). Le regole Hyper-V prevedono un elenco di VM escluse.
 
 ## Fase 1: regole attive e dettagli
 Regole attive: `agent.offline`, `agent.offline.long`, `volume.warning`, `volume.critical`, `iscsi.disconnected`. Codice in `src/Vedetta.Server/Alerts/` (il calcolo delle condizioni, `AlertEvaluator`, è coperto da test).
@@ -45,10 +45,10 @@ Regole attive: `agent.offline`, `agent.offline.long`, `volume.warning`, `volume.
 - SMTP con MailKit: porta 587 (STARTTLS), 465 (SSL), 25 senza autenticazione (relay interno).
 - Destinatari diversi per gravità (es. critical a più persone).
 - Mail immediata all'apertura per `warning` e `critical`; mail di risoluzione; `info` solo nel riepilogo.
-- Riepilogo giornaliero (orario impostabile, es. 07:30): avvisi aperti, nuovi, risolti, endpoint offline, modifiche del giorno. Sostituisce i report settimanali degli script.
+- Riepilogo giornaliero (orario impostabile, es. 07:30): avvisi aperti, nuovi, risolti, endpoint offline, modifiche del giorno.
 - Raggruppamento: avvisi aperti entro 2 minuti per lo stesso endpoint finiscono in una sola mail.
 - Ripetizione dei critical ancora aperti ogni 24 h (impostabile, 0 = mai).
-- Oggetto, mantenendo lo stile degli script:
+- Oggetto delle mail:
   - `ATTENZIONE SPAZIO IN ESAURIMENTO - FS01` per `volume.critical`
   - `[CRITICO] FS01 - <titolo>`, `[AVVISO] FS01 - <titolo>`, `[RISOLTO] FS01 - <titolo>`
   - `Vedetta - riepilogo del 26/10/2026 (3 critici, 5 avvisi)`

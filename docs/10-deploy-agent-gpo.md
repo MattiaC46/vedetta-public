@@ -5,7 +5,7 @@ L'agent non ha un MSI: si installa e si aggiorna con lo script PowerShell `deplo
 ## 1. Prerequisiti di rete e certificati
 - Gli endpoint devono raggiungere `https://<IP della VM>` (443 in uscita).
 - Non c'è nessuna CA da distribuire: gli agent riconoscono il server tramite l'impronta della CA interna di Caddy (`CertThumbprint`, D-13). Come leggerla: [09-deploy-server](09-deploy-server.md), punto 5. Al primo avvio l'agent scarica la radice da `https://<IP>/vedetta-root.crt` e la accetta solo se l'impronta coincide (D-16).
-- .NET Framework 4.7.2 o successivo: già presente su Windows Server 2019/2022 e Windows 10 1803+/11; lo script lo controlla e, se manca, scrive l'errore in `setup.log` senza installare nulla.
+- .NET Framework 4.7.2 o successivo: già presente su Windows Server 2019 e successivi e su Windows 10 1803+/11 (su Windows Server 2016 va installato); lo script lo controlla e, se manca, scrive l'errore in `setup.log` senza installare nulla.
 
 ## 2. Configurazione dell'agent
 Due modi, equivalenti:
@@ -24,7 +24,7 @@ Il token serve solo alla prima registrazione e dopo un "Azzera identità": se sc
 1. Sulla VM produrre il pacchetto:
    ```bash
    cd ~/vedetta
-   scripts/pacchetto-agent.sh            # risultato in ~/vedetta-agent e ~/vedetta-agent-<versione>.zip
+   scripts/pacchetto-agent.sh            # risultato in ~/vedetta-agent e ~/vedetta-agent-<versione>-<commit>.zip
    ```
    La cartella contiene `Install-VedettaAgent.ps1` e `Agent\` (exe, DLL, `Vedetta.Agent.exe.config`, `version.txt` con versione e commit).
 2. Creare una condivisione leggibile da `Domain Computers` e scrivibile **solo** dagli amministratori di dominio (es. `\\dominio.local\NETLOGON\Vedetta\` o una share dedicata). Lo script gira come SYSTEM: chi può scrivere lì può eseguire codice su tutti gli endpoint.

@@ -19,7 +19,7 @@ public class CollectorTests
     };
 
     [Fact]
-    public void Volumes_are_mapped_to_their_disks_like_the_legacy_script()
+    public void Volumes_are_mapped_to_their_disks()
     {
         var volumes = new[]
         {

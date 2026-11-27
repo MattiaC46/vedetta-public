@@ -52,7 +52,7 @@ public sealed class RawPartition
 }
 
 /// <summary>
-/// Porting di Get-DatiVolumi (script PowerShell originali): volumi con capacità, esclusi quelli senza
+/// Volumi con capacità, esclusi quelli senza
 /// lettera né punto di montaggio, collegati al disco fisico tramite i percorsi di accesso delle partizioni.
 /// </summary>
 public static class VolumeBuilder

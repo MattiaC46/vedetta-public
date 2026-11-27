@@ -48,7 +48,7 @@ Si fa dopo la fase 3 (D-19).
 Eliminata da D-18.
 
 ## Fase 5 – Hyper-V e rifinitura
-- Collettore `hyperv` con script incorporato derivato da `Report-HyperV.ps1`; scheda Hyper-V; avvisi `hyperv.*`.
+- Collettore `hyperv` con script PowerShell incorporato (D-04); scheda Hyper-V; avvisi `hyperv.*`.
 - `MaintenanceJob` completo (conservazione, comprese le partizioni mensili di `snapshot_history` e la pulizia di `volume_metrics`, D-17); strategia di backup definitiva (D-15) documentata e provata con un ripristino.
 - Modello ADMX in `policy/`.
 - Firma di exe, DLL e script di installazione dell'agent.

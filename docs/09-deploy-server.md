@@ -2,7 +2,7 @@
 
 ## Requisiti consigliati
 - Linux x86-64 con Docker Engine e Compose v2 (provato su Ubuntu Server 26.04 LTS), anche in una VM.
-- 2 vCPU, 4 GB di RAM (oppure 2 GB più swap), almeno 20 GB liberi su disco.
+- 2 vCPU, 4 GB di RAM (oppure 2 GB con 4 GB di swap), almeno 20 GB liberi su disco.
 - IP statico. Non serve un nome DNS: agent e browser usano `https://<IP>` (D-13).
 
 Queste risorse bastano per alcune decine di endpoint (non c'è syslog, D-18). La memoria serve soprattutto per compilare l'immagine del server: se `docker compose build` si interrompe per mancanza di memoria, aggiungere swap (es. 4 GB). Requisiti in dettaglio nella [guida di installazione](installazione.md#cosa-serve).
@@ -47,7 +47,7 @@ Il modo più semplice è `scripts/installa-server.sh`, che esegue i passi 2-6 da
    ```
    Aprire `https://<IP>/setup`, inserire il codice (es. `ABCD-EFGH-JKLM`), nome utente e password (almeno 12 caratteri). Il codice cambia a ogni riavvio del server finché il setup non è fatto: usare sempre l'ultimo del log. Subito dopo, Vedetta propone la configurazione della verifica in due passaggi: farla.
 7. In **Amministrazione → Sicurezza** decidere se rendere obbligatoria la verifica in due passaggi; in **Utenti** creare gli altri accessi (`Amministratore` o `Sola lettura`).
-8. Dalla fase 1: in **Amministrazione → Registrazione agent** creare un token (e decidere se approvare a mano i nuovi agent); in **Soglie e raccolta** controllare soglie e intervalli; in **Gruppi** creare i gruppi (facoltativo, si creano anche dal valore `Group` degli agent). SMTP arriva più avanti (punto aperto 4).
+8. In **Amministrazione → Registrazione agent** creare un token; l'approvazione manuale dei nuovi agent è attiva in modo predefinito ed è meglio lasciarla (D-20). In **Soglie e raccolta** controllare soglie e intervalli; in **Gruppi** creare i gruppi indicati nel valore `Group` della GPO (con l'approvazione manuale gli agent non li creano da soli). SMTP arriva più avanti (punto aperto 4).
 9. Firewall dell'host:
    - Ubuntu (ufw): 443/tcp (e 80/tcp per il redirect) da LAN, 22/tcp dalla rete di amministrazione.
    - Attenzione: Docker scrive regole iptables proprie che possono scavalcare ufw per le porte pubblicate dai container (catena `DOCKER-USER`).
@@ -81,4 +81,4 @@ Criteri di accettazione della [roadmap](roadmap.md), da verificare sulla VM:
 5. Creare una condivisione (anche nascosta, es. `Prova$`) e riavviare il servizio `VedettaAgent`: compare nella scheda; rimuoverla e riavviare: sparisce.
 
 ## Aggiornamento
-Dopo aver applicato e committato le modifiche: `docker compose up -d --build` nella cartella `deploy`. Dalla F0-4 le migrazioni del database vengono applicate all'avvio del server. Dalla fase 3 la variabile `VEDETTA_ROLE` non serve più: se è ancora nel proprio `deploy/.env` si può togliere (viene ignorata). Se è cambiato il `Caddyfile` (es. fase 1, D-16) serve anche `docker compose restart caddy`. Prima di un aggiornamento importante conviene un backup o uno snapshot della VM (D-15).
+`git pull` nella cartella del repository, poi `scripts/installa-server.sh` (oppure `docker compose up -d --build` nella cartella `deploy`). Le migrazioni del database si applicano all'avvio del server. Se è cambiato il `Caddyfile` serve anche `docker compose restart caddy`. Prima di un aggiornamento importante conviene un backup o uno snapshot della VM (D-15).

@@ -11,8 +11,9 @@
 
 <section class="panel">
     <p class="muted">
-        I gruppi organizzano gli endpoint (es. "Server", "Client Sede Torino"). Un agent che si registra con il valore di
-        registro <code>Group</code> finisce nel gruppo con quel nome, creato se non esiste; poi si può cambiare dal dettaglio dell'endpoint.
+        I gruppi organizzano gli endpoint (es. "Server", "Client Sede A"). Un agent che si registra con il valore di
+        registro <code>Group</code> finisce nel gruppo con quel nome. Con l'approvazione manuale (predefinita) il gruppo
+        deve esistere già, altrimenti l'agent resta senza gruppo; poi si può cambiare dal dettaglio dell'endpoint.
     </p>
     @if (rows.Count == 0)
     {

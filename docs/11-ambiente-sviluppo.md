@@ -46,7 +46,7 @@ Per la prova:
 2. eseguire lo script a mano come amministratore con `-ServerUrl https://<IP>`, `-EnrollmentToken` e `-CertThumbprint` (vedi [10-deploy-agent-gpo](10-deploy-agent-gpo.md));
 3. controllare `C:\ProgramData\Vedetta\Logs\` e la pagina **Endpoint** della dashboard.
 
-## 4. Attenzione: sviluppo e produzione sulla stessa macchina
-Finché il sistema non è in uso è tutto libero. Quando inizia a raccogliere dati reali:
+## 4. Attenzione se si sviluppa sulla macchina del server in uso
+Su una macchina di sola prova è tutto libero. Se invece lo stesso server raccoglie dati reali:
 - prima di aggiornare il server con una versione nuova fare un backup o uno snapshot della VM (D-15);
 - per tornare indietro: ripristinare lo snapshot, oppure `git checkout <commit-precedente>` e di nuovo `scripts/installa-server.sh` (le migrazioni del database già applicate non si annullano da sole: per questo serve lo snapshot).
