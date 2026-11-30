@@ -1,5 +1,6 @@
 @page "/admin/enrollment"
 @using Microsoft.EntityFrameworkCore
+@using Vedetta.Server.Agents
 @inject VedettaDbContext Db
 @inject EndpointAdminService Admin
 @inject MonitoringSettings Settings
@@ -98,6 +99,15 @@
         <button type="submit" class="btn btn-primary">Salva</button>
     </EditForm>
     <p class="muted">Gli agent in attesa compaiono in cima alla pagina <a href="endpoints">Endpoint</a>.</p>
+</section>
+
+<section class="panel">
+    <h2>Script di installazione</h2>
+    <p>
+        <code>Install-VedettaAgent.ps1</code> della stessa versione di questo server. Per installare serve anche la cartella
+        <code>Agent\</code> con il pacchetto, prodotta da <code>scripts/pacchetto-agent.sh</code> (docs/10-deploy-agent-gpo.md).
+    </p>
+    <a class="btn btn-primary" href="@AgentDownloadEndpoints.InstallScriptPath.TrimStart('/')" download data-enhance-nav="false">Scarica Install-VedettaAgent.ps1</a>
 </section>
 
 <section class="panel">

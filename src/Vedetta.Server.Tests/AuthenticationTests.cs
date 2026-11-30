@@ -23,6 +23,7 @@ public class AuthenticationTests : IClassFixture<VedettaWebFactory>
     [InlineData("/admin/users")]
     [InlineData("/admin/audit")]
     [InlineData("/account/manage")]
+    [InlineData("/admin/enrollment/install-script")]
     public async Task Protected_pages_redirect_anonymous_users_to_login(string path)
     {
         using var client = _factory.CreateHttpsClient();

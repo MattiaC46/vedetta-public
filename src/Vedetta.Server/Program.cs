@@ -188,6 +188,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapAccountEndpoints();
 app.MapAgentApi();
+app.MapAgentDownloads();
 
 // Controllo di stato per Docker e Caddy: anonimo e senza dati sensibili.
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));

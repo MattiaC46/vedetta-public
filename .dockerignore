@@ -5,6 +5,7 @@
 **/TestResults
 docs
 deploy
+!deploy/agent/Install-VedettaAgent.ps1
 scripts
 policy
 **/*.md

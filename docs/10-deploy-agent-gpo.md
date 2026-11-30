@@ -29,6 +29,7 @@ Il token serve solo alla prima registrazione e dopo un "Azzera identità": se sc
    La cartella contiene `Install-VedettaAgent.ps1` e `Agent\` (exe, DLL, `Vedetta.Agent.exe.config`, `version.txt` con versione e commit).
 2. Creare una condivisione leggibile da `Domain Computers` e scrivibile **solo** dagli amministratori di dominio (es. `\\dominio.local\NETLOGON\Vedetta\` o una share dedicata). Lo script gira come SYSTEM: chi può scrivere lì può eseguire codice su tutti gli endpoint.
 3. Copiarci `Install-VedettaAgent.ps1` e la cartella `Agent\` con il pacchetto (es. `scp utente@IP:vedetta-agent-*.zip .` e scompattare).
+   Il solo `Install-VedettaAgent.ps1`, della stessa versione del server, si scarica anche dalla dashboard (Amministrazione → Registrazione agent, solo Admin); la cartella `Agent\` va comunque presa dal pacchetto.
 4. GPO → Configurazione computer → Criteri → Impostazioni di Windows → Script (avvio/arresto) → Avvio → scheda **Script** → Aggiungi:
    - Nome script: `powershell.exe`
    - Parametri: `-NoProfile -ExecutionPolicy Bypass -File "\\dominio.local\NETLOGON\Vedetta\Install-VedettaAgent.ps1"`

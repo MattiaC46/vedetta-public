@@ -12,6 +12,8 @@ RUN dotnet restore src/Vedetta.Server/Vedetta.Server.csproj
 
 COPY src/Vedetta.Contracts/ src/Vedetta.Contracts/
 COPY src/Vedetta.Server/ src/Vedetta.Server/
+# Script di installazione dell'agent, incorporato nel server per il download dalla dashboard.
+COPY deploy/agent/Install-VedettaAgent.ps1 deploy/agent/
 RUN dotnet publish src/Vedetta.Server/Vedetta.Server.csproj -c Release -o /app --no-restore -p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
