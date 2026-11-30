@@ -29,7 +29,7 @@ Il token serve solo alla prima registrazione e dopo un "Azzera identità": se sc
    La cartella contiene `Install-VedettaAgent.ps1` e `Agent\` (exe, DLL, `Vedetta.Agent.exe.config`, `version.txt` con versione e commit).
 2. Creare una condivisione leggibile da `Domain Computers` e scrivibile **solo** dagli amministratori di dominio (es. `\\dominio.local\NETLOGON\Vedetta\` o una share dedicata). Lo script gira come SYSTEM: chi può scrivere lì può eseguire codice su tutti gli endpoint.
 3. Copiarci `Install-VedettaAgent.ps1` e la cartella `Agent\` con il pacchetto (es. `scp utente@IP:vedetta-agent-*.zip .` e scompattare).
-   Il solo `Install-VedettaAgent.ps1`, della stessa versione del server, si scarica anche dalla dashboard (Amministrazione → Registrazione agent, solo Admin); la cartella `Agent\` va comunque presa dal pacchetto.
+   In alternativa lo stesso zip si scarica dalla dashboard: Amministrazione → Registrazione agent → "Scarica il pacchetto (zip)" (solo Admin). Il server lo compila nella propria immagine Docker, quindi ha la versione del server; con `scripts/installa-server.sh` la versione coincide con quella di `pacchetto-agent.sh` per lo stesso commit.
 4. GPO → Configurazione computer → Criteri → Impostazioni di Windows → Script (avvio/arresto) → Avvio → scheda **Script** → Aggiungi:
    - Nome script: `powershell.exe`
    - Parametri: `-NoProfile -ExecutionPolicy Bypass -File "\\dominio.local\NETLOGON\Vedetta\Install-VedettaAgent.ps1"`
@@ -46,7 +46,7 @@ I parametri finiscono in `HKLM\SOFTWARE\Vedetta\Agent` (i valori di policy della
 Disinstallazione: `.\Install-VedettaAgent.ps1 -Uninstall` (aggiungere `-RemoveData` per cancellare anche `C:\ProgramData\Vedetta`).
 
 ## 4. Aggiornamento
-Produrre il nuovo pacchetto con `scripts/pacchetto-agent.sh` e sostituire la cartella `Agent\` nella condivisione: ogni endpoint si aggiorna al riavvio successivo (la versione in `version.txt` cambia a ogni commit). Sui server che si riavviano di rado eseguire lo script a mano. La dashboard mostra la versione di ogni agent ed evidenzia quelli più vecchi della versione più recente in uso.
+Produrre il nuovo pacchetto con `scripts/pacchetto-agent.sh`, oppure aggiornare il server e scaricare lo zip dalla dashboard, e sostituire `Install-VedettaAgent.ps1` e la cartella `Agent\` nella condivisione: ogni endpoint si aggiorna al riavvio successivo (la versione in `version.txt` cambia a ogni commit). Sui server che si riavviano di rado eseguire lo script a mano. La dashboard mostra la versione di ogni agent ed evidenzia quelli più vecchi della versione più recente in uso.
 
 ## 5. Verifica
 - Servizio "Vedetta Agent" in esecuzione.

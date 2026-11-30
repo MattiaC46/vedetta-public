@@ -3,16 +3,13 @@
 # nella condivisione della GPO insieme a Install-VedettaAgent.ps1.
 # Uso: scripts/pacchetto-agent.sh [cartella di uscita]   (predefinita: ~/vedetta-agent)
 # Risultato: <uscita>/Install-VedettaAgent.ps1, <uscita>/Agent/ (exe, DLL, version.txt) e uno zip con le due cose.
+# Lo stesso zip si scarica anche dalla dashboard (pagina Registrazione agent), compilato dal server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT="${1:-$HOME/vedetta-agent}"
-VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)"
-COMMIT="$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d%H%M)"
-SUFFIX=""
-if [ -n "$(git status --porcelain 2>/dev/null)" ]; then SUFFIX="-modificato"; fi
 # La versione cambia a ogni commit: lo script di installazione aggiorna se è diversa da quella installata.
-FULL_VERSION="${VERSION}+${COMMIT}${SUFFIX}"
+FULL_VERSION="$(scripts/versione-agent.sh)"
 
 # Si cancella solo una cartella che contiene già un pacchetto (o è vuota): mai la home o altre cartelle.
 if [ -d "$OUT" ] && [ -n "$(ls -A "$OUT")" ] && [ ! -f "$OUT/Install-VedettaAgent.ps1" ]; then
@@ -40,7 +37,7 @@ if [ ! -f "$OUT/Agent/Vedetta.Agent.exe" ] || [ ! -f "$OUT/Agent/Vedetta.Agent.e
   exit 1
 fi
 
-ZIP="$(dirname "$OUT")/vedetta-agent-${VERSION}-${COMMIT}${SUFFIX}.zip"
+ZIP="$(dirname "$OUT")/vedetta-agent-${FULL_VERSION//+/-}.zip"
 if command -v python3 >/dev/null 2>&1; then
   (cd "$OUT" && python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1][:-4], 'zip', '.')" "$ZIP")
   echo "Zip: $ZIP"

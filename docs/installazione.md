@@ -101,6 +101,8 @@ scripts/pacchetto-agent.sh
 ```
 Risultato: la cartella `~/vedetta-agent/` (con `Install-VedettaAgent.ps1` e `Agent\`) e lo zip `~/vedetta-agent-<versione>-<commit>.zip`. Copiare lo zip su un PC Windows, ad esempio con `scp utente@<IP>:vedetta-agent-*.zip .`.
 
+Più semplice: lo stesso zip si scarica dalla dashboard, **Amministrazione → Registrazione agent → Scarica il pacchetto (zip)**, direttamente dal PC Windows. Il server lo compila insieme a sé stesso.
+
 ### 8. Distribuire con GPO
 1. Creare una condivisione **leggibile da `Domain Computers` e scrivibile solo dagli amministratori di dominio** (es. `\\dominio.local\NETLOGON\Vedetta\`) e scompattarci lo zip. Lo script gira come SYSTEM: chi può scrivere nella condivisione può eseguire codice su tutti gli endpoint.
 2. In una GPO collegata all'OU dei computer, **Configurazione computer → Preferenze → Impostazioni di Windows → Registro di sistema**, chiave `HKLM\SOFTWARE\Policies\Vedetta\Agent`, valori REG_SZ:
@@ -131,7 +133,7 @@ Disinstallazione: `.\Install-VedettaAgent.ps1 -Uninstall` (con `-RemoveData` can
   cd ~/vedetta && git pull && scripts/installa-server.sh
   ```
   Le migrazioni del database si applicano da sole all'avvio. Prima di aggiornare fare un backup (vedi sotto).
-- **Agent:** `scripts/pacchetto-agent.sh`, poi sostituire la cartella `Agent\` nella condivisione: ogni endpoint si aggiorna al riavvio successivo.
+- **Agent:** dopo l'aggiornamento del server scaricare lo zip dalla dashboard (oppure `scripts/pacchetto-agent.sh`) e sostituire `Install-VedettaAgent.ps1` e la cartella `Agent\` nella condivisione: ogni endpoint si aggiorna al riavvio successivo.
 
 ## Backup
 Tutto lo stato è nei volumi Docker del progetto `vedetta`:

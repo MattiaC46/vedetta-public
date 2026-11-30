@@ -147,6 +147,7 @@ builder.Services.AddScoped<AlertService>();
 builder.Services.AddScoped<SnapshotIngestService>();
 builder.Services.AddScoped<EndpointAdminService>();
 builder.Services.AddScoped<EndpointQueries>();
+builder.Services.AddSingleton<AgentPackage>();
 builder.Services.AddHostedService<AlertEngine>();
 
 builder.Services.AddRazorComponents()

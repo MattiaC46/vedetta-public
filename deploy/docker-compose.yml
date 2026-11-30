@@ -23,6 +23,9 @@ services:
     build:
       context: ..
       dockerfile: src/Vedetta.Server/Dockerfile
+      args:
+        # Versione del pacchetto agent nello zip della dashboard (la imposta scripts/installa-server.sh).
+        VEDETTA_AGENT_VERSION: ${VEDETTA_AGENT_VERSION:-}
     image: vedetta-server:local
     restart: unless-stopped
     depends_on:

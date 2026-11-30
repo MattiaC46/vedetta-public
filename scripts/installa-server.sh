@@ -72,6 +72,9 @@ IP=$(sed -n 's/^VEDETTA_SERVER_IP=//p' .env | tr -d '[:space:]')
 
 # --- Avvio ----------------------------------------------------------------
 echo "Costruzione e avvio dei container (la prima volta servono alcuni minuti)..."
+# Versione del pacchetto agent scaricabile dalla dashboard: la stessa di scripts/pacchetto-agent.sh.
+VEDETTA_AGENT_VERSION="$(../scripts/versione-agent.sh)"
+export VEDETTA_AGENT_VERSION
 docker compose up -d --build
 
 echo -n "Attesa del server"

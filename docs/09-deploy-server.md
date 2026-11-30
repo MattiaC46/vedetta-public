@@ -81,4 +81,4 @@ Criteri di accettazione della [roadmap](roadmap.md), da verificare sulla VM:
 5. Creare una condivisione (anche nascosta, es. `Prova$`) e riavviare il servizio `VedettaAgent`: compare nella scheda; rimuoverla e riavviare: sparisce.
 
 ## Aggiornamento
-`git pull` nella cartella del repository, poi `scripts/installa-server.sh` (oppure `docker compose up -d --build` nella cartella `deploy`). Le migrazioni del database si applicano all'avvio del server. Se è cambiato il `Caddyfile` serve anche `docker compose restart caddy`. Prima di un aggiornamento importante conviene un backup o uno snapshot della VM (D-15).
+`git pull` nella cartella del repository, poi `scripts/installa-server.sh` (oppure `docker compose up -d --build` nella cartella `deploy`: in quel caso la versione dello zip dell'agent scaricabile dalla dashboard usa la data di build invece del commit). Le migrazioni del database si applicano all'avvio del server. Se è cambiato il `Caddyfile` serve anche `docker compose restart caddy`. Prima di un aggiornamento importante conviene un backup o uno snapshot della VM (D-15).
