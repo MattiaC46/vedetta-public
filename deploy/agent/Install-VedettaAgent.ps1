@@ -17,7 +17,8 @@
     Lo script non scarica nulla dal server Vedetta: arriva dalla condivisione di dominio.
 
 .EXAMPLE
-    .\Install-VedettaAgent.ps1 -ServerUrl https://192.168.1.50 -EnrollmentToken xxxx -Group Server -CertThumbprint <impronta>
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-VedettaAgent.ps1 -ServerUrl https://192.168.1.50 -EnrollmentToken xxxx -Group Server -CertThumbprint <impronta>
+    A mano: -ExecutionPolicy Bypass serve se lo script viene da uno zip scaricato (non e' firmato).
 .EXAMPLE
     .\Install-VedettaAgent.ps1                      # come script di avvio GPO: configurazione dal registro di policy
 .EXAMPLE
@@ -90,22 +91,51 @@ function Get-DataDirProblem {
     return $null
 }
 
+function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+    # Con ErrorActionPreference = Stop, PowerShell 5.1 trasforma la prima riga che un programma esterno scrive
+    # su stderr (2>&1) in un errore che interrompe lo script: si perdono il resto dell'output e il codice di uscita.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = & $Exe @Arguments 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    return [pscustomobject]@{ ExitCode = $code; Output = ($lines -join ' | ') }
+}
+
 function Invoke-Icacls([string[]]$Arguments) {
-    $output = & "$env:WINDIR\System32\icacls.exe" $DataDir @Arguments /T /C /L /Q 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "icacls $($Arguments -join ' ') su $DataDir non riuscito (codice $LASTEXITCODE): $output" }
+    $result = Invoke-Native "$env:WINDIR\System32\icacls.exe" (@($DataDir) + $Arguments + @('/T', '/C', '/L', '/Q'))
+    if ($result.ExitCode -ne 0) { throw "icacls $($Arguments -join ' ') su $DataDir non riuscito (codice $($result.ExitCode)): $($result.Output)" }
+}
+
+function Protect-DataDir {
+    Invoke-Icacls @('/setowner', '*S-1-5-32-544')
+    Invoke-Icacls @('/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F')
+}
+
+function Move-DataDirAside([string]$Reason) {
+    # Il servizio tiene aperti i suoi log: con file aperti la cartella non si puo' spostare.
+    Stop-AgentService
+    $aside = '{0}.non-attendibile-{1}' -f $DataDir, (Get-Date -Format 'yyyyMMddHHmmss')
+    try {
+        [IO.Directory]::Move($DataDir, $aside)
+    } catch {
+        throw "$DataDir $Reason e non si riesce a spostarla ($($_.Exception.Message)): rinominarla a mano e rilanciare lo script."
+    }
+    Write-Log "$DataDir $Reason`: spostata in $aside e ricreata (l'agent si registrera' di nuovo)" 'AVV'
 }
 
 function Initialize-DataDir {
     # Un utente qualsiasi puo' creare cartelle in ProgramData: se C:\ProgramData\Vedetta l'ha creata
     # lui (o contiene junction) la si sposta da parte e se ne crea una nuova. state.json contiene la
     # chiave API cifrata con DPAPI di macchina: chi lo legge puo' impersonare l'agent.
+    # Stesso trattamento se i permessi non si possono correggere (es. file con elenco di accesso vuoto,
+    # lasciati da un'installazione interrotta): anche gli amministratori ricevono "Accesso negato".
     for ($attempt = 1; $attempt -le 2; $attempt++) {
-        $problem = Get-DataDirProblem
-        if ($problem) {
-            $aside = '{0}.non-attendibile-{1}' -f $DataDir, (Get-Date -Format 'yyyyMMddHHmmss')
-            [IO.Directory]::Move($DataDir, $aside)
-            Write-Log "$DataDir $problem`: spostata in $aside e ricreata (l'agent si registrera' di nuovo)" 'AVV'
-        }
+        try { $problem = Get-DataDirProblem } catch { $problem = "non si riesce a controllare ($($_.Exception.Message))" }
+        if ($problem) { Move-DataDirAside $problem }
         if (-not (Test-Path -LiteralPath $DataDir)) {
             # Creata gia' con le ACL giuste: nessun momento in cui altri possano scriverci.
             $security = New-Object Security.AccessControl.DirectorySecurity
@@ -117,8 +147,13 @@ function Initialize-DataDir {
             }
             [IO.Directory]::CreateDirectory($DataDir, $security) | Out-Null
         }
-        Invoke-Icacls @('/setowner', '*S-1-5-32-544')
-        Invoke-Icacls @('/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F')
+        try {
+            Protect-DataDir
+        } catch {
+            if ($attempt -eq 2) { throw }
+            Move-DataDirAside "ha permessi che non si possono correggere ($($_.Exception.Message))"
+            continue
+        }
         # Da qui in poi solo SYSTEM e Administrators possono scrivere: un ultimo controllo e basta.
         if (-not (Test-ReparsePoint $DataDir)) {
             foreach ($dir in @($LogDir, (Join-Path $DataDir 'Queue'))) {
@@ -144,8 +179,8 @@ function Stop-AgentService {
 }
 
 function Invoke-Sc([string[]]$Arguments) {
-    $output = & "$env:WINDIR\System32\sc.exe" @Arguments 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "sc.exe $($Arguments -join ' ') non riuscito (codice $LASTEXITCODE): $output" }
+    $result = Invoke-Native "$env:WINDIR\System32\sc.exe" $Arguments
+    if ($result.ExitCode -ne 0) { throw "sc.exe $($Arguments -join ' ') non riuscito (codice $($result.ExitCode)): $($result.Output)" }
 }
 
 try {
@@ -260,6 +295,9 @@ try {
         New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     }
     Copy-Item -Path (Join-Path $PackagePath '*') -Destination $InstallDir -Recurse -Force
+    # Lo zip scaricato dal browser marca i file come "da internet" e la copia porta con se' il segno:
+    # lo si toglie, cosi' Windows non tratta exe e DLL del servizio come file scaricati.
+    Get-ChildItem -LiteralPath $InstallDir -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
     Write-Log "File copiati in $InstallDir"
 
     # ------------------------------------------------------------------ servizio

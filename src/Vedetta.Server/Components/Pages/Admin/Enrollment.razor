@@ -23,9 +23,9 @@
         <code class="token">@newToken</code>
         <p>
             Va nel valore di registro <code>EnrollmentToken</code> (GPO, chiave <code>HKLM\SOFTWARE\Policies\Vedetta\Agent</code>)
-            oppure nel parametro dello script di installazione manuale:
+            oppure nel parametro dello script di installazione manuale (PowerShell come amministratore, nella cartella dello zip scompattato):
         </p>
-        <code class="token">.\Install-VedettaAgent.ps1 -ServerUrl @ServerUrl -EnrollmentToken @newToken -CertThumbprint &lt;impronta&gt; -Group Server</code>
+        <code class="token">@ManualCommand(newToken)</code>
         <p class="muted">Il token serve solo alla prima registrazione (e dopo un azzeramento dell'identità): revocarlo non ferma gli agent già registrati.</p>
     </section>
 }
@@ -111,6 +111,12 @@
             <code>Install-VedettaAgent.ps1</code> e la cartella <code>Agent\</code>: scompattarlo nella condivisione della GPO
             (docs/10-deploy-agent-gpo.md). Gli endpoint con una versione diversa si aggiornano al riavvio successivo.
         </p>
+        <p>
+            Installazione a mano su un singolo computer: scompattare lo zip e, da PowerShell come amministratore nella cartella,
+            eseguire il comando qui sotto con un token creato in questa pagina. <code>-ExecutionPolicy Bypass</code> serve perché
+            lo script scaricato non è firmato; vale solo per questa esecuzione.
+        </p>
+        <code class="token">@ManualCommand("<token>")</code>
         <p class="actions">
             <a class="btn btn-primary" href="@AgentDownloadEndpoints.PackagePath.TrimStart('/')" download data-enhance-nav="false">Scarica il pacchetto (zip)</a>
             <a class="btn" href="@AgentDownloadEndpoints.InstallScriptPath.TrimStart('/')" download data-enhance-nav="false">Solo Install-VedettaAgent.ps1</a>
@@ -153,6 +159,10 @@
     private string ServerUrl => "https://" + (Configuration["Vedetta:ServerIp"] is { Length: > 0 } ip ? ip : "<IP del server>");
 
     private string? ActorName => HttpContext.User.Identity?.Name;
+
+    // -ExecutionPolicy Bypass: lo script arriva da uno zip scaricato e non è firmato (con RemoteSigned Windows lo blocca).
+    private string ManualCommand(string token) =>
+        $"powershell -NoProfile -ExecutionPolicy Bypass -File .\\Install-VedettaAgent.ps1 -ServerUrl {ServerUrl} -EnrollmentToken {token} -CertThumbprint <impronta> -Group Server";
 
     protected override async Task OnInitializedAsync()
     {

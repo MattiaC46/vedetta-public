@@ -123,9 +123,10 @@ Più semplice: lo stesso zip si scarica dalla dashboard, **Amministrazione → R
 ### 9. Installazione a mano (senza GPO o per una prova)
 PowerShell come amministratore, nella cartella scompattata:
 ```powershell
-.\Install-VedettaAgent.ps1 -ServerUrl https://<IP> -EnrollmentToken <token> -CertThumbprint <impronta> -Group Server
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-VedettaAgent.ps1 -ServerUrl https://<IP> -EnrollmentToken <token> -CertThumbprint <impronta> -Group Server
 ```
-Disinstallazione: `.\Install-VedettaAgent.ps1 -Uninstall` (con `-RemoveData` cancella anche `C:\ProgramData\Vedetta`).
+`-ExecutionPolicy Bypass` serve perché lo script non è firmato e, se lo zip è stato scaricato con il browser, Windows lo bloccherebbe; vale solo per questa esecuzione. Lo stesso comando, con l'indirizzo del server già compilato, è nella pagina **Registrazione agent**.
+Disinstallazione: `powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-VedettaAgent.ps1 -Uninstall` (con `-RemoveData` cancella anche `C:\ProgramData\Vedetta`).
 
 ## Aggiornamenti
 - **Server:**
