@@ -79,19 +79,20 @@
             return;
         }
 
+        // Il modello va assegnato prima di ogni await: durante l'attesa Blazor disegna già la pagina
+        // e un EditForm senza Model va in eccezione (pagina "La richiesta non è andata a buon fine").
+        var input = new MonitoringModel();
+        Input = input;
         var thresholds = await Settings.GetThresholdsAsync();
         var collectors = await Settings.GetCollectorsAsync();
-        Input = new MonitoringModel
-        {
-            VolumeWarningPercent = thresholds.VolumeWarningPercent,
-            VolumeCriticalPercent = thresholds.VolumeCriticalPercent,
-            OfflineMinutes = thresholds.OfflineMinutes,
-            OfflineLongHours = thresholds.OfflineLongHours,
-            VolumesEnabled = collectors.Volumes.Enabled,
-            VolumesIntervalMinutes = Math.Max(1, collectors.Volumes.IntervalSeconds / 60),
-            SystemEnabled = collectors.System.Enabled,
-            SystemIntervalHours = Math.Max(1, collectors.System.IntervalSeconds / 3600),
-        };
+        input.VolumeWarningPercent = thresholds.VolumeWarningPercent;
+        input.VolumeCriticalPercent = thresholds.VolumeCriticalPercent;
+        input.OfflineMinutes = thresholds.OfflineMinutes;
+        input.OfflineLongHours = thresholds.OfflineLongHours;
+        input.VolumesEnabled = collectors.Volumes.Enabled;
+        input.VolumesIntervalMinutes = Math.Max(1, collectors.Volumes.IntervalSeconds / 60);
+        input.SystemEnabled = collectors.System.Enabled;
+        input.SystemIntervalHours = Math.Max(1, collectors.System.IntervalSeconds / 3600);
     }
 
     private async Task SaveAsync()

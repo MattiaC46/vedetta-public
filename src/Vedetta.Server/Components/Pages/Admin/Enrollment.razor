@@ -156,10 +156,13 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // Il modello va assegnato prima di ogni await: durante l'attesa Blazor disegna già la pagina
+        // e un EditForm senza Model va in eccezione (pagina "La richiesta non è andata a buon fine").
         TokenInput ??= new();
         if (ApprovalInput is null)
         {
-            ApprovalInput = new ApprovalModel { ManualApproval = await Settings.GetManualApprovalAsync() };
+            ApprovalInput = new ApprovalModel();
+            ApprovalInput.ManualApproval = await Settings.GetManualApprovalAsync();
         }
 
         await LoadAsync();

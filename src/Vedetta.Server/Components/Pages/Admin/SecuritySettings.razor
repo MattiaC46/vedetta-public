@@ -38,9 +38,12 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // Il modello va assegnato prima di ogni await: durante l'attesa Blazor disegna già la pagina
+        // e un EditForm senza Model va in eccezione (pagina "La richiesta non è andata a buon fine").
         if (Input is null)
         {
-            Input = new SecurityModel { RequireTwoFactor = await Settings.GetRequireTwoFactorAsync() };
+            Input = new SecurityModel();
+            Input.RequireTwoFactor = await Settings.GetRequireTwoFactorAsync();
         }
 
         usersWithoutTwoFactor = await Db.Users.CountAsync(u => !u.TwoFactorEnabled);
